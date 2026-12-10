@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "client"))
@@ -78,6 +79,36 @@ class ProjectFlagPosition(unittest.TestCase):
         self.assertEqual(self.parse(["--project", "desk", "ping"]).project, "desk")
         self.assertEqual(self.parse(["ping", "--project", "desk"]).project, "desk")
         self.assertFalse(hasattr(self.parse(["ping"]), "project"))
+
+
+class Sandbox(unittest.TestCase):
+    """An agent whose commands may not use the network hears that, quickly; a closed app stays a closed app."""
+    cfg = {"local_url": "http://127.0.0.1:9", "live_url": None, "relay_auth": "a", "e2e_key": "b"}
+
+    def run_with(self, error, **cfg):
+        with mock.patch("socket.create_connection", side_effect=error):
+            return client.execute({**self.cfg, **cfg}, "status", {}, "default", 5)
+
+    def test_blocked_or_closed(self):
+        for error in (TimeoutError("timed out"), PermissionError(13, "not permitted")):
+            r = self.run_with(error)
+            self.assertTrue(r.get("sandbox"), error)
+            self.assertIn("outside", r["error"])
+        r = self.run_with(ConnectionRefusedError("refused"))
+        self.assertNotIn("sandbox", r)
+        self.assertIn("Is the app open", r["error"])
+
+    def test_settings_that_may_not_be_read(self):
+        with mock.patch("os.listdir", side_effect=PermissionError(13, "denied")), mock.patch.dict(os.environ):
+            for k in ("STUDIOHAND_URL", "STUDIOHAND_AUTH", "STUDIOHAND_KEY", "STUDIOHAND_CONFIG"):
+                os.environ.pop(k, None)
+            with self.assertRaisesRegex(SystemExit, "outside"):
+                client.load_config()
+
+    def test_the_cloud_still_gets_its_chance(self):
+        with mock.patch.object(client, "_post", return_value={"status": "ok"}) as post:
+            r = self.run_with(TimeoutError("timed out"), live_url="https://broker.example")
+        self.assertEqual((r["status"], r["channel"], post.call_count), ("ok", "cloud", 1))
 
 
 class ClientV9(unittest.TestCase):

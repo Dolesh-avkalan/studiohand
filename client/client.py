@@ -74,6 +74,12 @@ def load_config(path=None):
     if not path and all(env.values()):
         cfg = env
     else:
+        try:
+            os.listdir(settings_home())
+        except FileNotFoundError:
+            pass
+        except PermissionError:
+            raise SystemExit(SANDBOX.replace("blocks the network", "may not read Studiohand's settings")) from None
         for f in [path] if path else ["studiohand.json", settings_home() / "config.json", settings_home() / "agent.json"]:
             if Path(f).is_file():
                 try:
@@ -109,6 +115,40 @@ def _routes(cfg, pc):
     return [(n, u) for n, u in (("local", local), ("cloud", cfg.get("live_url"))) if u]
 
 
+SANDBOX = ("your own sandbox blocks the network, so this command can't reach Studiohand. Studiohand itself may be fine: "
+           "don't restart it or look for another way. Ask the person to let you run the Studiohand command outside "
+           "your sandbox (or with network access), then run the same command again")
+
+
+class Blocked(RuntimeError):
+    """The connection was stopped on this side."""
+
+
+def _sandboxed(error, local=False):
+    """Did a fence around this command stop the connection, rather than a closed app or a bad address?"""
+    import getpass
+    import socket
+    error = getattr(error, "reason", error)
+    if isinstance(error, PermissionError) or getattr(error, "winerror", None) == 10013:
+        return True
+    if local:       # this PC answers itself at once: silence means a firewall, "refused" means the app is closed
+        return isinstance(error, OSError) and not isinstance(error, ConnectionRefusedError)
+    try:
+        user = getpass.getuser().lower()
+    except Exception:       # noqa: BLE001
+        user = ""
+    return isinstance(error, (socket.gaierror, TimeoutError)) and bool(
+        "sandbox" in user or os.environ.get("CODEX_SANDBOX_NETWORK_DISABLED"))
+
+
+def _knock(url):
+    """Is anyone at this PC's own address? Says so in seconds, where a blocked request would hang."""
+    import socket
+    from urllib.parse import urlsplit
+    u = urlsplit(url)
+    socket.create_connection((u.hostname, u.port or 80), 4).close()
+
+
 def _post(cfg, url, cmd, timeout, pc):
     import urllib.request
     import relay_crypto
@@ -138,10 +178,16 @@ def live_request(cfg, ctype, payload, timeout, project="default", pc=None):
     routes = _routes(cfg, pc)
     if not routes:
         raise RuntimeError(f"PC {pc!r} is only reachable through the cloud connection, which is off")
-    t0, problem, reached = time.time(), None, False
+    t0, problem, reached, blocked = time.time(), None, False, False
     while True:
         for name, url in routes:
             try:
+                if name == "local" and not reached:
+                    try:
+                        _knock(url)
+                    except OSError as e:
+                        problem, blocked = f"{name}: {e}", blocked or _sandboxed(e, local=True)
+                        continue
                 resp = _post(cfg, url, cmd, timeout, pc)
                 resp.setdefault("id", cid)
                 resp.setdefault("channel", name)
@@ -157,10 +203,12 @@ def live_request(cfg, ctype, payload, timeout, project="default", pc=None):
                     reached, routes = True, [(name, url)]
                     break
             except urllib.error.URLError as e:
-                problem = f"{name}: {e.reason}"
+                problem, blocked = f"{name}: {e.reason}", blocked or _sandboxed(e)
             except (ConnectionError, TimeoutError) as e:     # dropped while it was running
                 problem, reached, routes = f"{name}: {e or type(e).__name__}", True, [(name, url)]
                 break
+        if blocked and not reached:
+            raise Blocked(SANDBOX)
         if not reached or time.time() - t0 > timeout:
             raise RuntimeError(problem or "no answer")
         time.sleep(1)
@@ -195,6 +243,8 @@ def execute(cfg, ctype, payload, project, timeout, args=None, pc=None):
         payload = {**payload, "_blender": blender}
     try:
         resp = live_request(cfg, ctype, payload, timeout, project=project, pc=pc)
+    except Blocked as e:
+        return {"status": "error", "type": ctype, "error": str(e), "sandbox": True}
     except Exception as e:      # noqa: BLE001 - one clear error for every way to fail
         return {"status": "error", "type": ctype, "error":
                 f"can't reach Studiohand ({e}). Is the app open on the PC? `doctor` checks every step"}
@@ -466,11 +516,17 @@ def run_doctor(cfg, args):
         add("encryption", False, f"{type(e).__name__}: {str(e)[:120]}", "pip install cryptography")
     for name, url in _routes(cfg, _pc(args)):
         try:
+            if name == "local":
+                _knock(url)
             h = _health(url)
             names = [g.get("name") for g in h.get("gateways") or []]
             add(f"{name} connection", bool(names), f"PCs: {', '.join(map(str, names)) or 'none'}",
                 "open the Studiohand app on the PC")
         except Exception as e:      # noqa: BLE001
+            if _sandboxed(e, local=name == "local"):
+                add(f"{name} connection", False, "blocked by your own sandbox",
+                    "ask the person to let you run the Studiohand command outside your sandbox")
+                continue
             add(f"{name} connection", False, str(getattr(e, "reason", e))[:160],
                 "open the Studiohand app on this PC" if name == "local" else
                 "check the address and that this computer may reach it")

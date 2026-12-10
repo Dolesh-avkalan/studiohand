@@ -10,6 +10,9 @@ command line; the person can watch and pause it in the Studiohand window.
 2. `studiohand session start [--project SLUG]`: projects, what is open, the last notes.
 3. New work: `studiohand project start --name SLUG --desc "one line"`.
 
+If a command is denied, or says your sandbox blocks it, Studiohand is not the problem: ask the person to let you run
+the Studiohand command outside your sandbox, then run it again.
+
 ## Rules
 
 - **Look before and after.** `status`, `inspect` or `shot` first; check the result the same way.

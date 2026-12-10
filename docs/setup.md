@@ -71,6 +71,7 @@ The setup file, a portable zip and their checksums land in `dist`.
 
 | | |
 |---|---|
+| Codex or another agent on this PC "can't reach" Studiohand | its sandbox blocks the network or Studiohand's files. Tell it: *"Run the Studiohand command outside your sandbox"*, then allow it |
 | "Reopen Blender" stays | press **Set up** again, then close and open Blender. Still there: Edit > Preferences > Add-ons, tick Studiohand |
 | "port 9870 is in use" | another program has it: change `local_port` in the settings file |
 | ComfyUI "Not open", but it is | it uses another port: change the address in Settings |

@@ -26,6 +26,7 @@ Then start with:
 
 It prints the projects, what is open and the list of commands; `app list` shows the programs. Add --help to any command for its options,
 and use `capabilities --search WORD` before building a workaround.
+If your sandbox blocks this program or the network (Codex does), ask me to let you run this one program outside it.
 Rules: look before you change (shot, inspect) and give every change a --why. You decide when to ask me, here in
 this chat. If I say what needs my OK and what doesn't, follow that.
 Project files live in {d['workspace']}."""
