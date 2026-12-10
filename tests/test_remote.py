@@ -84,7 +84,12 @@ class Turn(unittest.TestCase):
     def test_failures_say_what_to_do(self):
         self.deploy = (1, "", "X [ERROR] You need to register a workers.dev subdomain before publishing")
         self.assertEqual(self.go(), ["done", "done", "failed", "todo"])
-        self.assertIn("dash.cloudflare.com", self.r.state()["steps"][2]["note"])
+        step = self.r.state()["steps"][2]
+        self.assertIn("pick a name", step["note"])
+        self.assertTrue(remote.PAGES[step["page"]].startswith("https://dash.cloudflare.com/"))
+        self.deploy = (1, "", "X [ERROR] Please verify your email [code: 10034]")
+        self.go()
+        self.assertEqual(self.r.state()["steps"][2]["page"], "dashboard")
         self.deploy = (1, "", "\x1b[31mX [ERROR] No space left\x1b[0m\nLogs were written to x")
         self.go()
         self.assertIn("No space left", self.r.state()["steps"][2]["note"])

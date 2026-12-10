@@ -25,7 +25,7 @@ computer or in the cloud.
    - **Another agent on this PC:** copy the text and paste it to the agent.
    - **An agent somewhere else:** **Somewhere else > Turn on remote access** puts a small broker into your own Cloudflare
      account. You give the agent an address, it asks to connect, and you give it the one-time code from the window.
-     No keys go through the chat.
+     No keys go through the chat. [Step by step, with pictures](docs/remote-access.md).
 
 Then ask it for something: *"Look at my open scene and tell me why the render is dark."*
 
@@ -71,6 +71,7 @@ Tests: `python scripts/run_tests.py`. Build the .exe: [docs/setup.md](docs/setup
 
 ## More
 
+- [Remote access](docs/remote-access.md): set up Cloudflare, step by step
 - [Setup](docs/setup.md): a second PC, an agent on another computer, the background Blender, problems
 - [How it works](docs/design.md): the parts, and why it is built this way
 - [Safety](docs/safety.md): what is checked, and what is not

@@ -10,6 +10,7 @@ import os
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
@@ -139,6 +140,9 @@ class Api:
 
     def remote_on(self):
         return self._try(self._remote.start)
+
+    def open_page(self, key):
+        return self._try(lambda: webbrowser.open(remote.PAGES[key]) and None)
 
     def remote_stop(self):
         return self._try(self._remote.stop)

@@ -37,6 +37,20 @@ class Stopped(Exception):
     pass
 
 
+# the only web pages the window can open
+PAGES = {"signup": "https://dash.cloudflare.com/sign-up",
+         "dashboard": "https://dash.cloudflare.com/",
+         "name": "https://dash.cloudflare.com/?to=/:account/workers/onboarding",
+         "guide": "https://github.com/Dolesh-avkalan/studiohand/blob/main/docs/remote-access.md"}
+
+
+class NeedsPerson(RuntimeError):
+    """Something only the person can do, on this page."""
+    def __init__(self, text, page):
+        super().__init__(text)
+        self.page = page
+
+
 class Remote:
     def __init__(self, service):
         self.s = service
@@ -87,9 +101,9 @@ class Remote:
         finally:
             self.question = None
 
-    def _set(self, i, state, note=""):
+    def _set(self, i, state, note="", page=""):
         with self._lock:
-            self.steps[i].update(state=state, note=note)
+            self.steps[i].update(state=state, note=note, page=page)
 
     def _run(self):
         i = 0
@@ -102,7 +116,8 @@ class Remote:
         except Stopped:
             self._set(i, "skipped", "Stopped. Nothing else was changed.")
         except Exception as e:      # noqa: BLE001 - a person is looking at this
-            self._set(i, "failed", "Stopped." if self._stop else str(e)[:400] or type(e).__name__)
+            self._set(i, "failed", "Stopped." if self._stop else str(e)[:400] or type(e).__name__,
+                      "" if self._stop else getattr(e, "page", ""))
         finally:
             with self._lock:
                 self.running = False
@@ -221,10 +236,11 @@ class Remote:
         if code or not found:
             text = out + err
             if "workers.dev subdomain" in text:
-                raise RuntimeError("Cloudflare wants you to pick a name for your addresses once. Open "
-                                   "https://dash.cloudflare.com/?to=/:account/workers/onboarding, then try again.")
+                raise NeedsPerson("Cloudflare wants you to pick a name for your addresses, only this once. "
+                                  "Open the page, pick any name, then press Try again here.", "name")
             if "verify your email" in text.lower() or "10034" in text:
-                raise RuntimeError("Confirm your email address with Cloudflare first (they sent you a message), then try again.")
+                raise NeedsPerson("Confirm your email address first: Cloudflare sent you a message with a link. "
+                                  "Then press Try again here.", "dashboard")
             raise RuntimeError(f"Cloudflare refused the upload: {last_line(err or out)}")
         self._address = found[0]
         return self._address

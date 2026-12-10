@@ -2128,4 +2128,4 @@ def _handle(cfg, cmd, cmd_id):
     return out, tier
 
 
-GATEWAY_VERSION = "0.5.0"
+GATEWAY_VERSION = "0.5.1"

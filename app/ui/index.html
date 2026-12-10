@@ -793,6 +793,13 @@ dialog::backdrop {
     font-size: 15px;
 }
 
+.remote-first {
+    margin: 0;
+    padding-left: 22px;
+    display: grid;
+    gap: 8px;
+}
+
 .setup-steps {
     list-style: none;
     margin: 0;
@@ -1187,6 +1194,11 @@ dialog::backdrop {
         </section>
         <section id="remote-setup" class="stack" aria-label="Remote access" hidden>
             <p id="remote-text"></p>
+            <ol id="remote-first" class="remote-first">
+                <li>Make a free Cloudflare account, or use the one you have. Confirm the email they send you.</li>
+                <li>Press <strong>Turn on remote access</strong>. Your browser opens: sign in and press Allow.</li>
+                <li>Give your agent the address that appears here.</li>
+            </ol>
             <ul id="remote-steps" class="setup-steps"></ul>
             <div id="remote-question" class="stack" role="alert" hidden>
                 <p id="remote-question-text"></p>
@@ -1194,7 +1206,10 @@ dialog::backdrop {
             </div>
             <div class="row">
                 <button id="remote-on" class="primary">Turn on remote access</button>
+                <button id="remote-fix" class="primary">Open that page</button>
+                <button id="remote-signup">Make a free account</button>
                 <button id="remote-stop" class="quiet">Stop</button>
+                <button id="remote-guide" class="quiet">Guide with pictures</button>
             </div>
             <p id="remote-error" class="error" role="alert"></p>
         </section>
@@ -1940,8 +1955,16 @@ dialog::backdrop {
                         : "");
         text($("remote-on"), failed ? "Try again"
             : !on ? "Turn on remote access" : broken ? "Repair" : "Update");
+        const page = failed ? r.steps.find(step => step.state === "failed").page || "" : "";
+        const first = !on && !r.running && !failed;
+
         $("remote-on").hidden = r.running;
         $("remote-stop").hidden = !r.running;
+        $("remote-first").hidden = !first;
+        $("remote-signup").hidden = !first;
+        $("remote-fix").hidden = !page;
+        $("remote-fix")._page = page;
+        $("remote-on").classList.toggle("primary", !page);
         reconcile($("remote-steps"), r.running || failed ? r.steps : [],
             step => step.name, createSetupStep, updateSetupStep, "");
 
@@ -1954,6 +1977,11 @@ dialog::backdrop {
 
     for (const [id, name] of [["remote-on", "remote_on"], ["remote-stop", "remote_stop"], ["remote-off", "remote_off"]]) {
         $(id).addEventListener("click", () => void perform($(id), $("remote-error"), name));
+    }
+
+    for (const [id, page] of [["remote-signup", "signup"], ["remote-guide", "guide"], ["remote-fix", ""]]) {
+        $(id).addEventListener("click", () =>
+            void perform($(id), $("remote-error"), "open_page", [page || $(id)._page]));
     }
 
     function openConnect(remote = false) {
@@ -4020,6 +4048,10 @@ dialog::backdrop {
                         }
                     }, 1300);
                 }, i * 1500));
+                return ok();
+            },
+
+            async open_page() {
                 return ok();
             },
 

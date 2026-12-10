@@ -51,10 +51,7 @@ a connected tool (MCP) there. This also works when the app keeps its agent's com
 An agent on this PC needs nothing more. For one elsewhere, a small broker passes encrypted messages. It runs in
 your own Cloudflare account (the free plan was enough for one PC; check the current limits).
 
-1. Press **Connect an agent** > **Somewhere else** > **Turn on remote access**. Your browser opens: sign in, or make an
-   account, and press Allow. The first time, this downloads Cloudflare's tool, and Node.js if this PC has none.
-2. Give the agent the text that appears. It holds only the address, no keys.
-3. The agent asks to connect and the window shows a code. Copy it to the agent.
+**[Remote access, step by step](remote-access.md)**: the Cloudflare account, each step with pictures, what it costs, and how to remove it.
 
 The code works once and ends after 10 minutes. Each agent gets its own key; **Agents elsewhere** lists them, and **Remove** cuts one off.
 An agent works on the PC it was paired with. One whose computer is wiped after each session has to pair again.
