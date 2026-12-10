@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -15,8 +16,8 @@ HIDE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def say(text, icon=0x40):
-    if "--quiet" not in sys.argv:
-        ctypes.windll.user32.MessageBoxW(None, text, "Studiohand", icon)
+    """Show a message; the answer is 1 for OK."""
+    return 1 if "--quiet" in sys.argv else ctypes.windll.user32.MessageBoxW(None, text, "Studiohand", icon | 0x10000)
 
 
 def powershell(script, **env):
@@ -24,26 +25,56 @@ def powershell(script, **env):
                           text=True, env={**os.environ, **env}).returncode
 
 
+# programs running from the install folder only: another copy somewhere else is not touched
+RUNNING = "$p=Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($env:SH_DIR+'\\', 'OrdinalIgnoreCase') };"
+
+
+def close_running(target):
+    """Close the installed Studiohand. False when the person said no."""
+    if not powershell(RUNNING + "if ($p) { exit 5 }", SH_DIR=str(target)):
+        return True
+    if say("Studiohand is open. Setup will close it, update it and open it again.", 0x41) != 1:
+        return False
+    powershell(RUNNING + "$p | ForEach-Object { [void]$_.CloseMainWindow() }; $p | Wait-Process -Timeout 6 -EA 0;"
+               + RUNNING + "$p | Stop-Process -Force -EA 0; $p | Wait-Process -Timeout 5 -EA 0", SH_DIR=str(target))
+    return True
+
+
+def swap(new, target, old):
+    """Put the new folder in place of the old one; Windows may hold it for a moment after the program closed."""
+    for n in range(30):
+        try:
+            if target.exists():
+                target.rename(old)
+            new.rename(target)
+            return True
+        except OSError:
+            if old.exists() and not target.exists():
+                old.rename(target)
+            time.sleep(0.5)
+    return False
+
+
 def main():
     target = Path(os.environ.get("STUDIOHAND_INSTALL_DIR")
                   or Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Studiohand")
     if target.exists() and not (target / "Studiohand.exe").exists() and any(target.iterdir()):
-        return say(f"{target} holds other files. Nothing was changed.", 0x10)
+        say(f"{target} holds other files. Nothing was changed.", 0x10)
+        sys.exit(1)
     new, old = target.with_name(target.name + ".new"), target.with_name(target.name + ".old")
     for d in (new, old):
         shutil.rmtree(d, ignore_errors=True)
     new.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(HERE / "studiohand.zip") as z:     # made by the build, shipped inside this file
         z.extractall(new)
-    try:
-        if target.exists():
-            target.rename(old)
-        new.rename(target)
-    except OSError:
-        if old.exists() and not target.exists():
-            old.rename(target)
+    if not close_running(target):
         shutil.rmtree(new, ignore_errors=True)
-        return say("Studiohand is open. Close it, then run this setup again.", 0x30)
+        return None
+    if not swap(new, target, old):
+        shutil.rmtree(new, ignore_errors=True)
+        say(f"Windows is still using the folder {target}. Close any window that shows it, "
+            "then run this setup again. Nothing was changed.", 0x30)
+        sys.exit(1)
     shutil.rmtree(old, ignore_errors=True)
     exe = target / "Studiohand.exe"
     if "--no-shortcut" not in sys.argv:
