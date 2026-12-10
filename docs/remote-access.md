@@ -73,6 +73,9 @@ fully encrypted, even while the link is on.
 The address alone opens nothing: without the code from your window, nobody gets in. Each app shows up under **Agents elsewhere**, where
 **Remove** ends it at once. Work that takes longer than 40 seconds goes on in the background, and the app asks again for the result.
 
+**ChatGPT says it can't reach Studiohand?** In a long chat it sometimes leaves the plugin out of a message. Type `@Studiohand`, pick it
+from the list and send the message again.
+
 ## What it costs
 
 The broker is made for Cloudflare's free plan, and that was enough for one PC. The free plan has daily limits, for example
