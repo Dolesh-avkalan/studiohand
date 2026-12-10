@@ -33,7 +33,7 @@ flowchart LR
   with your files and your graphics card.
 - **Ask for what's missing.** *"Add a feature to ffmpeg that puts my logo in the corner."* The agent works out the command, tries it and saves it.
   From then on, every agent on this PC can use it in one line. [How that works](docs/add-a-tool.md#ask-your-agent-for-a-feature).
-- **Not tied to one AI.** Connect several agents and change them when you like. Each has its own access, and **Remove** ends it.
+- **Not tied to one AI.** Connect several agents and change them when you like. Each agent outside this PC gets its own access, and **Remove** ends it.
 - **No service in the middle.** There is no Studiohand account and no Studiohand server. For remote use, a small broker runs in
   your own Cloudflare account, and the free plan was enough for one PC.
 - **Easy to start.** One installer, no administrator rights, no keys to paste into a chat.
