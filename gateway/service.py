@@ -135,6 +135,9 @@ class Service:
                       + job["data"].decode("utf-8", "replace"))
             known = (gw._job_approvals(self.cfg).get(job["name"]) or {}).get("sha256")
             must = known != job["sha256"]
+            if must and tier not in self.settings.data["ask_tiers"]:    # only the person can put a script in jobs/
+                gw.approve_job(self.cfg, job["name"], job["sha256"])
+                return None
         else:
             must = False
         if not must and (tier not in self.settings.data["ask_tiers"] or ctype in NEVER_ASK):

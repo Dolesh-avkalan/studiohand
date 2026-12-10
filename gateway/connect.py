@@ -26,8 +26,8 @@ Then start with:
 
 It prints the projects, what is open and the list of commands; `app list` shows the programs. Add --help to any command for its options,
 and use `capabilities --search WORD` before building a workaround.
-Rules: look before you change (shot, inspect), give every change a --why, and tell me before big or lasting
-changes. I allow some actions in the Studiohand window; if I say no, ask me.
+Rules: look before you change (shot, inspect) and give every change a --why. You decide when to ask me, here in
+this chat. If I say what needs my OK and what doesn't, follow that.
 Project files live in {d['workspace']}."""
     if not d["broker_url"]:
         raise ValueError("Set a broker address in Settings first")

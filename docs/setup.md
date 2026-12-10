@@ -59,8 +59,7 @@ From the source: run `python scripts/build_exe.py --kit` before the script; it m
 
 Run Studiohand on each, with a different PC name, the same `relay_auth` and `e2e_key`, and the same broker. Set
 `"primary": false` in the settings file on all but one. Commands go to the primary PC, or to `--pc NAME`.
-`Studiohand.exe --headless` runs without a window; whatever would ask a person is refused there, unless you
-switched asking off for that level. Background scripts ask always, so allow each one once in the window.
+`Studiohand.exe --headless` runs without a window; if asking in the window is on, those commands are refused there.
 
 ## Build the .exe
 

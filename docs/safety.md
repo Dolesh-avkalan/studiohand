@@ -9,10 +9,10 @@ protects you and where that ends.
 |---|---|
 | Who may send commands | a random key made on your PC, plus AES-256-GCM encryption of every message. An altered, old or repeated message is refused |
 | Web pages on your PC | the local address accepts no browser requests (any `Origin` is refused) and no foreign host names |
-| What needs you | level A (look) runs, B (scene) runs or asks, C (files, programs) asks. You choose for B and C |
+| What needs you | by default the agent decides when to ask you, in its chat. In Settings you can make the window ask before level B (scene) and C (files, programs); then nothing of that level runs without your click |
 | Which files | only the project folder and folders you opened. Links are followed first, then checked. A folder set to Off wins over an open parent |
 | Studiohand itself | its settings, keys, approvals and program files can't be read or changed by any command, even inside an open folder |
-| Background scripts | you see the whole text; the approval belongs to its SHA-256. One changed character asks again |
+| Background scripts | only you can put them on the PC, listed with their SHA-256. With asking on, you see the whole text once per version |
 | Scripts in Blender | the code is parsed and refused if it uses files, processes, the network, other modules or Python's inner parts |
 | Programs | only those in your list. Command shells and script hosts can't be added. Paths in the arguments must be inside open folders |
 | ComfyUI | only on this PC; nodes that cost money and file paths outside the project are refused |
@@ -22,6 +22,8 @@ Requests show what will run, not only what the agent says about it.
 
 ## What is not
 
+- **An agent that asks in its chat is a habit, not a lock.** Studiohand can't check what you said there. The fixed limits (open
+  folders, listed programs, trash instead of delete) hold either way. For an agent you don't trust, switch on asking in the window.
 - **The script check is a filter, not a sandbox.** Python inside Blender is powerful, and a determined attacker may
   find a way we haven't. Known tricks are in [the tests](../tests/test_code_gate.py). Allowed scripts can also have
   Blender write its own files (an export or an image) wherever you can write.

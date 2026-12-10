@@ -482,7 +482,7 @@ def run_doctor(cfg, args):
         want = _addon_version_in_repo()
         if want:                # the agent kit has no add-on to compare with
             add("blender add-on", res.get("addon_version") == want, f"runs {res.get('addon_version')}, this version has {want}",
-                "update-addon (the person has to allow it)")
+                "update-addon (tell the person first)")
     else:
         add("blender", False, r.get("error") or "no answer",
             "open Blender with the Studiohand add-on on, or use --blender worker")

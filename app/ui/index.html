@@ -1066,7 +1066,7 @@ dialog::backdrop {
             </div>
 
             <fieldset class="field">
-                <legend class="field-label">Ask before</legend>
+                <legend class="field-label">Ask me in this window before</legend>
                 <label class="check-label">
                     <input id="ask-scene" type="checkbox">
                     Scene changes
@@ -1075,6 +1075,8 @@ dialog::backdrop {
                     <input id="ask-files" type="checkbox">
                     Files and programs
                 </label>
+                <p class="muted small">Off: the agent decides when to ask, in your chat with it.
+                    Tell it there what needs your OK.</p>
                 <p id="ask-error" class="error" role="alert"></p>
             </fieldset>
 
@@ -1264,7 +1266,7 @@ dialog::backdrop {
                 <div id="welcome-connection-texts" class="stack" style="gap:18px"></div>
                 <p><strong><span id="welcome-ask-number">3</span>. Ask it for something.</strong>
                     For example: "Look at my open Blender scene and tell me what is in it."
-                    When it wants to change files or run a program, this window asks you first.</p>
+                    Tell it what needs your OK first: it asks you in your chat.</p>
             </div>
         </section>
 

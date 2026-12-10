@@ -572,11 +572,11 @@ CAPABILITIES = [
     {
         "id": "job",
         "group": "files",
-        "sheet": 'run an approved GPU / ffmpeg script on the PC, outside Blender -> `job NAME --args "..." --detach --wait` (`job --list`; the person approves each script once)',
+        "sheet": 'run an approved GPU / ffmpeg script on the PC, outside Blender -> `job NAME --args "..." --detach --wait` (`job --list`; only scripts the person put there)',
         "covers": ["job", "job_status"],
         "use_when": "work that needs the PC itself rather than Blender: ffmpeg, GPU tools, "
-                    "batches. Only scripts in the PC's jobs folder run, and the person approves "
-                    "each one (the whole text is shown to them); an edited script asks again",
+                    "batches. Only scripts in the PC's jobs folder run, and only "
+                    "the person can put one there",
         "example": 'job encode_mp4 --detach --wait --args "--frames @/renders/f_%04d.png --start 1 --end 48 --out @/final/clip.mp4"',
         "since": "0.1",
         "card": "",

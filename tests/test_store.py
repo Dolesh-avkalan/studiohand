@@ -49,13 +49,13 @@ class TestDefaults(StoreTestCase):
         self.assertFalse(s.recovered)
 
         d = s.data
-        self.assertEqual(d["version"], 1)
+        self.assertEqual(d["version"], 2)
         self.assertEqual(d["primary"], True)
         self.assertEqual(d["local_port"], 9870)
         self.assertEqual(d["broker_url"], "")
         self.assertEqual(d["workspace"], str(Path.home() / "Documents" / "Studiohand"))
         self.assertEqual(d["allow_tiers"], ["A", "B", "C"])
-        self.assertEqual(d["ask_tiers"], ["C"])
+        self.assertEqual(d["ask_tiers"], [])
         self.assertEqual(d["folders"], [])
         self.assertEqual(d["programs"], {})
         self.assertIsNone(d["blender_exe"])
@@ -120,7 +120,7 @@ class TestDefaults(StoreTestCase):
         self.assertTrue(s.path.is_file())
         saved = json.loads(s.path.read_text(encoding="utf-8"))
         self.assertNotIn("unknown", saved)
-        self.assertEqual(saved["version"], 1)
+        self.assertEqual(saved["version"], 2)
 
     def test_save_reloads_and_posix_mode(self):
         s = self.make_settings()
@@ -325,6 +325,14 @@ class TestSettingsSet(StoreTestCase):
             s.set("local_port", 1)
 
 class TestConnection(StoreTestCase):
+    def test_version_1_settings_stop_asking_in_the_window(self):
+        for before, after in ((["C"], []), (["B", "C"], ["B", "C"])):     # a choice the person made stays
+            s = self.make_settings()
+            s.data.update(version=1, ask_tiers=before)
+            s.save()
+            again = type(s)(s.home)
+            self.assertEqual((again.data["version"], again.data["ask_tiers"]), (2, after))
+
     def test_connection(self):
         s = self.make_settings()
 

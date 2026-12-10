@@ -9,7 +9,7 @@ what the agent did, and what it wants to do next. You say yes, no, or pause.
 
 ```
  your agent ──> studiohand-cli ──encrypted──> Studiohand app ──> Blender (open, or in the background)
-                                              checks, asks you,  ──> ComfyUI
+                                              checks, logs,      ──> ComfyUI
                                               keeps a log        ──> any program with a command line
                                                                  ──> files in the folders you opened
 ```
@@ -42,7 +42,7 @@ The full list: [docs/capabilities.md](docs/capabilities.md).
 
 ## What stays in your hands
 
-- **Three levels.** Looking is free. Scene changes are free or ask first, your choice. Files and programs ask first.
+- **Three levels.** Looking is free. For the rest, the agent asks in your chat when it matters, and follows what you tell it there. Want a hard stop? Let the window ask before scene changes, or before files and programs.
 - **Folders are off until you open them**: off, read only, or read and edit, per drive or folder.
 - **Pause** stops everything at once. **Undo** takes back the agent's last change in Blender.
 - **Deleting means moving to a trash folder** in the project.

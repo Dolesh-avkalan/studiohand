@@ -141,6 +141,11 @@ class Settings:
         self.data = loaded
         defaults = self._defaults()
         changed = False
+        if self.data.get("version") == 1:       # up to 0.2 the window asked about files and programs
+            self.data["version"] = 2
+            if self.data.get("ask_tiers") == ["C"]:
+                self.data["ask_tiers"] = []
+            changed = True
         for key, value in defaults.items():
             if key in self.data:
                 continue
@@ -159,7 +164,7 @@ class Settings:
         relay_auth = _new_secret()
         e2e_key = _new_secret({relay_auth})
         return {
-            "version": 1,
+            "version": 2,
             "gateway_name": _default_gateway_name(),
             "primary": True,
             "relay_auth": relay_auth,
@@ -168,7 +173,7 @@ class Settings:
             "broker_url": "",
             "workspace": str(Path.home() / "Documents" / "Studiohand"),
             "allow_tiers": ["A", "B", "C"],
-            "ask_tiers": ["C"],
+            "ask_tiers": [],        # the agent decides when to ask, in its chat; B, C = ask in the window too
             "folders": [],
             "programs": {},
             "blender_exe": None,

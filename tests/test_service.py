@@ -119,6 +119,7 @@ class Chain(unittest.TestCase):
             self.s.on_envelope(json.dumps(env), channel="cloud")
 
     def test_file_change_waits_for_the_person(self):
+        self.s.set_setting("ask_tiers", ["C"])
         payload = {"path": "@/ai/a.txt", "offset": 0, "total": 2, "upload": "abcdef12", "data_b64": "aGk=",
                    "sha256": "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4"}
         self.answer(False)
@@ -160,6 +161,14 @@ class Chain(unittest.TestCase):
         self.assertEqual(r["result"]["projects"][0]["title"], "Demo")
         self.assertEqual(self.send("project_write", {"files": {"../x.txt": "no"}})["status"], "error")
 
+    def test_nothing_waits_for_the_window_by_default(self):
+        t = time.time()
+        r = self.send("put", {"path": "@/ai/x.txt", "data_b64": "aGk=", "offset": 0, "total": 2})
+        self.assertNotIn("window", r.get("error") or "")
+        self.assertNotIn("window", self.send("job", {"script": "nope"}).get("error") or "")
+        self.assertLess(time.time() - t, 5)
+        self.assertEqual(self.s.approvals.pending(), [])
+
     def test_a_job_asks_once_per_version(self):
         jobs = Path(self.s.cfg["jobs_dir"])
         (jobs / "hello.py").write_text("print('hi')\n")
@@ -171,10 +180,10 @@ class Chain(unittest.TestCase):
             m["hello"] = {"sha256": hashlib.sha256(data).hexdigest(), "desc": "say hi"}
             (jobs / "manifest.json").write_text(json.dumps(m))
         publish()
-        self.s.settings.set("ask_tiers", [])
+        self.s.settings.set("ask_tiers", ["C"])
         self.s.reload()
         self.s.cfg["job_python"] = sys.executable
-        self.answer(True)
+        self.answer(True, remember=True)
         r = self.send("job", {"script": "hello"})
         self.assertEqual((r.get("result") or {}).get("state"), "done", r)
         self.assertIn("print('hi')", self.asked["detail"])
