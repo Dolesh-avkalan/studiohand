@@ -2,7 +2,7 @@
 import os
 root = os.path.abspath(os.path.join(SPECPATH, ".."))
 p = lambda *a: os.path.join(root, *a)
-datas = [(p("app", "ui"), "app/ui"), (p("addon", "studiohand_addon.py"), "addon"),
+datas = [(p("app", "ui"), "app/ui"), (p("addon", "studiohand_addon.py"), "addon"), (p("addon", "studiohand_start.py"), "addon"),
          (p("comfy_addon"), "comfy_addon"), (p("jobs"), "jobs"), (p("templates"), "templates"),
          (p("workflows"), "workflows"), (p("AGENTS.md"), "."), (p("docs"), "docs"), (p("LICENSE"), ".")]
 paths = [root, p("gateway"), p("client")]

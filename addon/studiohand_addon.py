@@ -13,7 +13,7 @@ are the gateway's job; judgement is the agent's.
 bl_info = {
     "name": "Studiohand",
     "author": "Dolesh Sao",
-    "version": (0, 1, 0),
+    "version": (0, 1, 1),
     "blender": (4, 2, 0),
     "location": "Preferences > Add-ons > Studiohand",
     "description": "Connects Blender to the Studiohand app on this PC. "

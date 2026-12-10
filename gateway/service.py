@@ -364,7 +364,9 @@ class Service:
             elif not any(b["addon"] for b in blenders):
                 state, detail, actions = "setup", "Add-on not installed", ["install"]
             else:
-                detail, actions = "Not running, or its add-on is off", ["start", "install"]
+                detail, actions = "Connects by itself when you open it", ["start"]
+                if gw._blender_running(c):
+                    state, detail, actions = "restart", "Close Blender and open it again to connect", []
         elif state == "busy":
             detail = "Working"
         out.append({"id": "blender", "name": "Blender", "kind": "blender", "state": state,
@@ -419,6 +421,9 @@ class Service:
                              "worker": d["worker"], "broker_url": d["broker_url"], "comfy_url": d["comfy_url"]},
                 "first_run": not d.get("setup_done")}
 
+    def connected(self, pid):
+        return any(p["id"] == pid and p["state"] in ("listening", "busy") for p in self._probe["programs"])
+
     # ---- actions from the window (the person, never an agent) ----
     def pause(self, on):
         self.paused = bool(on)
@@ -460,7 +465,7 @@ class Service:
             if not self.cfg["blender_exe"]:
                 raise ValueError("Blender was not found on this PC")
             if gw._blender_running(self.cfg):
-                raise ValueError("Blender is already open: turn on the Studiohand add-on in its preferences")
+                raise ValueError("Blender is already open: close it and open it again to connect")
             gw._launch_blender(self.cfg)
         elif pid == "worker":
             if not any(b["addon"] for b in probe.find_blenders()):

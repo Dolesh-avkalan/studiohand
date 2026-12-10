@@ -151,6 +151,8 @@ def install_blender_addon(version, source):
 
     target = addon_dir(version) / source.name
     _atomic_copy(source, target)
+    start = source.with_name("studiohand_start.py")         # switches the add-on on when Blender starts
+    _atomic_copy(start, target.parent.parent / "startup" / start.name)
     return target
 
 def install_comfy_addon(custom_nodes, source_dir):

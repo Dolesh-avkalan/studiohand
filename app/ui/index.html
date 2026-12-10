@@ -1229,8 +1229,17 @@ dialog::backdrop {
             <ul id="welcome-steps" class="setup-steps"></ul>
             <button id="welcome-retry" class="setup-button" hidden>Try again</button>
             <div id="welcome-connect" class="stack" style="gap:14px" hidden>
-                <p>Last step: copy this and paste it to your AI agent.</p>
+                <div id="welcome-blender" class="row">
+                    <p class="grow"><strong>1. Reopen Blender.</strong> Save your work,
+                        close it and open it again. It connects by itself.</p>
+                    <span id="welcome-blender-state" class="status"></span>
+                </div>
+                <p><strong><span id="welcome-copy-number">2</span>. Press Copy</strong> and
+                    paste the text into your AI agent on this PC, such as Claude Code.</p>
                 <div id="welcome-connection-texts" class="stack" style="gap:18px"></div>
+                <p><strong><span id="welcome-ask-number">3</span>. Ask it for something.</strong>
+                    For example: "Look at my open Blender scene and tell me what is in it."
+                    When it wants to change files or run a program, this window asks you first.</p>
             </div>
         </section>
 
@@ -1274,6 +1283,7 @@ dialog::backdrop {
         listening: ["Listening", "good"],
         busy: ["Working", "good"],
         ready: ["Ready", "good"],
+        restart: ["Reopen Blender", "attention"],
         offline: ["Not open", "neutral"],
         off: ["Off", "neutral"],
         setup: ["Setup needed", "attention"]
@@ -2987,6 +2997,7 @@ dialog::backdrop {
         doing: ["Working", "attention"],
         done: ["Done", "good"],
         skipped: ["Skipped", "neutral"],
+        you: ["Needs you", "attention"],
         failed: ["Needs you", "attention"]
     };
 
@@ -3048,6 +3059,20 @@ dialog::backdrop {
         $("welcome-steps").hidden = phase === "ready";
         $("welcome-connect").hidden = phase !== "ready";
         $("welcome-finish").disabled = setup.running;
+
+        // Blender was open during setup: the one thing left, ticked off as soon as it connects.
+        const blender = setup.steps.find(step => step.name === "Blender");
+        if (blender && blender.state === "you") {
+            $("welcome-blender")._asked = true;
+        }
+        const asked = !!$("welcome-blender")._asked;
+        $("welcome-blender").hidden = !asked;
+        text($("welcome-copy-number"), asked ? "2" : "1");
+        text($("welcome-ask-number"), asked ? "3" : "2");
+        if (asked && blender) {
+            status($("welcome-blender-state"), ...(blender.state === "done"
+                ? ["Connected", "good"] : ["Waiting for Blender", "attention"]));
+        }
 
         if (phase !== setupShown) {
             setupShown = phase;

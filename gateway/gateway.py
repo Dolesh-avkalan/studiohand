@@ -350,18 +350,47 @@ def _blender_image(cfg):
     return img
 
 
+# a console tool started by a program without a console would flash a window
+HIDDEN = {"creationflags": 0x08000000} if os.name == "nt" else {}       # CREATE_NO_WINDOW
+
+
+def _windows_processes():
+    """[(pid, executable name)] straight from Windows: asked every 2 s, so no tool is started."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD),
+                    ("th32ProcessID", wintypes.DWORD), ("th32DefaultHeapID", ctypes.c_size_t),
+                    ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", wintypes.LONG),
+                    ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260)]
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    for fn in (k.Process32FirstW, k.Process32NextW):
+        fn.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    snap = k.CreateToolhelp32Snapshot(2, 0)             # TH32CS_SNAPPROCESS
+    if snap in (None, wintypes.HANDLE(-1).value):
+        raise OSError("Windows gave no list of processes")
+    try:
+        e, out = Entry(), []
+        e.dwSize = ctypes.sizeof(Entry)
+        more = k.Process32FirstW(snap, ctypes.byref(e))
+        while more:
+            out.append((e.th32ProcessID, e.szExeFile))
+            more = k.Process32NextW(snap, ctypes.byref(e))
+        return out
+    finally:
+        k.CloseHandle(snap)
+
+
 def _image_pids(img):
     """PIDs of every process with this executable name."""
     try:
         if os.name == "nt":
-            r = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {img}", "/FO", "CSV", "/NH"],
-                               capture_output=True, text=True, timeout=20)
-            pids = []
-            for line in r.stdout.splitlines():
-                parts = [p.strip().strip('"') for p in line.split('","')]
-                if len(parts) > 1 and parts[0].lower() == img.lower() and parts[1].isdigit():
-                    pids.append(int(parts[1]))
-            return pids
+            return [pid for pid, name in _windows_processes() if name.lower() == img.lower()]
         r = subprocess.run(["pgrep", "-x", os.path.splitext(img)[0]],
                            capture_output=True, text=True, timeout=20)
         return [int(x) for x in r.stdout.split() if x.isdigit()]
@@ -375,7 +404,7 @@ def _kill_pid(pid, force=True):
     try:
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(int(pid)), "/T"] + (["/F"] if force else []),
-                           capture_output=True, timeout=30)
+                           capture_output=True, timeout=30, **HIDDEN)
         else:
             os.kill(int(pid), signal.SIGKILL if force else signal.SIGTERM)
     except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -414,7 +443,7 @@ def _terminate_blender(cfg, wait=20):
 # another (the last save would silently win).
 
 BLENDER_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,23}$")
-HEADLESS_EXPR = ("import sys; m = [x for x in list(sys.modules.values()) "
+HEADLESS_EXPR = ("import sys, addon_utils; addon_utils.enable('studiohand_addon'); m = [x for x in list(sys.modules.values()) "
                  "if isinstance(getattr(x, 'bl_info', None), dict) "
                  "and x.bl_info.get('name') == 'Studiohand' "
                  "and hasattr(x, 'headless_serve')]; "
@@ -474,7 +503,7 @@ def _launch_worker(cfg, name, port, blend):
     kw = {"stdin": subprocess.DEVNULL, "env": env, "close_fds": True,
           "cwd": os.path.dirname(argv[0])}
     if os.name == "nt":
-        kw["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0x8)
+        kw["creationflags"] = (getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
                                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
                                | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0x4000))
     else:
@@ -867,7 +896,7 @@ def _kill_tree(pid):
     try:
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                           capture_output=True, timeout=30)
+                           capture_output=True, timeout=30, **HIDDEN)
         else:
             os.killpg(os.getpgid(pid), signal.SIGKILL)
     except (OSError, subprocess.TimeoutExpired, ProcessLookupError):
@@ -879,9 +908,7 @@ def _pid_alive(pid):
         return False
     try:
         if os.name == "nt":
-            r = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/NH"],
-                               capture_output=True, text=True, timeout=20)
-            return str(int(pid)) in r.stdout
+            return any(p == int(pid) for p, _ in _windows_processes())
         try:                        # a child we started and that ended: collect it
             done, _ = os.waitpid(int(pid), os.WNOHANG)
             if done:
@@ -2101,4 +2128,4 @@ def _handle(cfg, cmd, cmd_id):
     return out, tier
 
 
-GATEWAY_VERSION = "0.1.0"
+GATEWAY_VERSION = "0.1.1"

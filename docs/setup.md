@@ -6,14 +6,15 @@ Open `Studiohand-Setup.exe`, press **Set up**, copy the text to your agent. The 
 `%LOCALAPPDATA%\Programs\Studiohand`, its settings to `%APPDATA%\Studiohand`.
 
 Set up does four things: makes the project folder (`Documents\Studiohand`), looks for production programs,
-puts an add-on into Blender 4.2 or newer, and looks for ComfyUI. If Blender is open, it asks you to save and
-close it once, because an open Blender would overwrite the setting.
+puts an add-on into Blender 4.2 or newer, and looks for ComfyUI. If Blender is open, close it and open it again
+when it suits you: it then connects by itself.
 
 **Windows warns about the file.** The program is not signed. Compare the checksum
 (`Get-FileHash Studiohand-Setup.exe`) with the `.sha256` file from the releases page, or build it yourself.
 
 **Update:** close Studiohand, open the new setup file, then press **Set up** again for the new add-on.
-**Remove:** delete the two folders above and the Start menu entry.
+**Remove:** delete the two folders above, the Start menu entry, and in `%APPDATA%\Blender Foundation\Blender\<version>\scripts`
+the files `addons\studiohand_addon.py` and `startup\studiohand_start.py`.
 
 ## Let the agent check it
 
@@ -71,7 +72,7 @@ The setup file, a portable zip and their checksums land in `dist`.
 
 | | |
 |---|---|
-| Blender "Not open", but it is | Edit > Preferences > Add-ons: tick Studiohand. Then look at the port (9890) there |
+| "Reopen Blender" stays | press **Set up** again, then close and open Blender. Still there: Edit > Preferences > Add-ons, tick Studiohand |
 | "port 9870 is in use" | another program has it: change `local_port` in the settings file |
 | ComfyUI "Not open", but it is | it uses another port: change the address in Settings |
 | "nobody answered the approval request" | requests wait 110 seconds; ask the agent to try again |

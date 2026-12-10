@@ -2,7 +2,6 @@
 """The one-button setup: find the production programs on this PC and connect them."""
 
 import os
-import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -12,8 +11,7 @@ import probe
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 MODULE = "studiohand_addon"
-ENABLE = ("import bpy; bpy.ops.preferences.addon_enable(module='%s'); "
-          "bpy.ops.wm.save_userpref(); print('STUDIOHAND-ON')" % MODULE)
+RESTART = "Close Blender and open it again, whenever it suits you. Then it connects by itself."
 
 
 class Setup:
@@ -24,6 +22,9 @@ class Setup:
 
     def state(self):
         with self._lock:
+            for step in self.steps or []:
+                if step["state"] == "you" and self.s.connected("blender"):
+                    step.update(state="done", note="Connected")
             return None if self.steps is None else {"running": self.running, "steps": [dict(x) for x in self.steps]}
 
     def start(self):
@@ -65,19 +66,8 @@ class Setup:
             for b in blenders:
                 probe.install_blender_addon(b["version"], str(ROOT / "addon" / f"{MODULE}.py"))
             if gw._image_running("blender.exe" if os.name == "nt" else "blender"):
-                state, _ = self.s._ping(self.s.addon_port)
-                if state != "offline":
-                    return "done", "Connected"
-                # never touch the preferences behind an open Blender: it would save over them
-                return "failed", "Blender is open. Save your work, close it, then press Try again."
-            for b in blenders:
-                r = subprocess.run([b["exe"], "-b", "--python-expr", ENABLE], capture_output=True, text=True,
-                                   timeout=180, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace",
-                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                if "STUDIOHAND-ON" not in r.stdout:
-                    return "failed", (f"Blender {b['version']} did not switch it on. In Blender: Edit > Preferences > "
-                                      "Add-ons, tick Studiohand.")
-            return "done", "Connected: " + ", ".join(b["version"] for b in blenders)
+                return "you", RESTART
+            return "done", "Ready. It connects by itself when you open Blender."
 
         def comfy():
             on = probe.comfy_state(self.s.settings.data["comfy_url"])["online"]
