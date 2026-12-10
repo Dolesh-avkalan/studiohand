@@ -2,43 +2,95 @@
 
 **Give your AI agent the software on your PC. From anywhere.**
 
-Studiohand is a small Windows app. It is the open door between an AI agent (Claude Code, Codex, or anything that can run a
-command line or take an MCP link) and **any program on your PC that has a command line**. The agent can sit on the same PC, on another computer or
-in the cloud. You choose the programs, you see what happens, and you can pause it at any time.
+Studiohand is a small Windows app that connects an AI agent, such as ChatGPT, Claude Code or Codex, to **any program on your PC that has a
+command line**. Type *"make a small preview of every video in my project"* in a chat, and FFmpeg does it on your machine. You
+choose the programs and folders, you see what happens, and you can pause it at any time.
 
-```
- your agent, anywhere  ──encrypted──>  Studiohand on your PC  ──>  any program you add: FFmpeg, Nuke, Houdini, PowerShell, ...
-                                       your list, your folders  ──>  features your agent builds for them
-                                       log, pause               ──>  Blender and ComfyUI, in depth
-```
+[**Download for Windows**](https://github.com/Dolesh-avkalan/studiohand/releases/latest) · [Start](#start) · [Cautions](#cautions) · [Guide with pictures](docs/remote-access.md)
 
-**Missing a feature? Ask your agent for it.** *"Add a feature to ffmpeg that puts my logo in the corner."* It works out the
-command, tries it, and saves it. From then on every agent on this PC can use it in one line.
-[How that works](docs/add-a-tool.md#ask-your-agent-for-a-feature).
+![The Studiohand window, with example data](docs/images/window.png)
 
 > [!WARNING]
-> **Studiohand is an open door to your PC. Use it carefully.**
-> Messages are encrypted and only agents you connect can use it, but encryption protects the way in, not what a connected agent does.
-> A connected agent can run the programs you add and change files in the folders you open. If you press **Allow scripts** for a
-> program, it can do anything you can do on this PC. Connect only agents you trust, open only what they need, keep backups, and
-> press **Pause** when you're done. With the optional MCP link, the broker in your own Cloudflare account can read the messages. [What is checked, and what is not](docs/safety.md).
+> **Studiohand is an open door to your PC. Use it carefully.** Encryption and one-time codes protect the way in. They don't control what a
+> connected agent does once it is inside. Read the [cautions](#cautions) before you connect one.
+
+## How it works
+
+```mermaid
+flowchart LR
+  A["Agent on this PC"] --> S
+  B["Agent somewhere else"] -- encrypted --> C["Broker in your own<br>Cloudflare account"]
+  D["App that takes a link<br>such as ChatGPT"] -- "MCP link, optional" --> C
+  C --> S["<b>Studiohand</b><br>your list, your folders,<br>log, pause"]
+  S --> P["Any program you add:<br>FFmpeg, PowerShell, Nuke, Houdini, ..."]
+  S --> E["Blender and ComfyUI,<br>in depth"]
+```
+
+## Benefits
+
+- **Use the software you already have.** Any program with a command line works. No plugin has to exist for it.
+- **Work from anywhere.** The agent can be on the same PC, on another computer, or in a chat app in your browser. The work runs on your PC,
+  with your files and your graphics card.
+- **Ask for what's missing.** *"Add a feature to ffmpeg that puts my logo in the corner."* The agent works out the command, tries it and saves it.
+  From then on, every agent on this PC can use it in one line. [How that works](docs/add-a-tool.md#ask-your-agent-for-a-feature).
+- **Not tied to one AI.** Connect several agents and change them when you like. Each has its own access, and **Remove** ends it.
+- **No service in the middle.** There is no Studiohand account and no Studiohand server. For remote use, a small broker runs in
+  your own Cloudflare account, and the free plan was enough for one PC.
+- **Easy to start.** One installer, no administrator rights, no keys to paste into a chat.
+- **Projects remember.** Goals, decisions and notes stay with the project, so the next agent knows where things stand.
+- **Open source**, so you can check what it does and change it.
+
+## Cautions
+
+**What can go wrong**
+
+- **Agents make mistakes.** They can misread you, overwrite a file or start the wrong job. Keep backups of work that matters.
+- **Agents can be misled.** Text in a file, a scene or a web page can contain instructions meant to trick them.
+- **Allow scripts means everything.** A script in PowerShell, Python, Nuke or Houdini can do whatever you can do on this PC, also outside the
+  folders you opened. It is off until you allow it, for each program.
+- **The MCP link is less private.** Your own broker has to open those messages to pass them on. Whoever gets into your Cloudflare account could
+  read them and use your PC. Agents paired with a code stay encrypted from end to end.
+- **The AI company sees what its agent sees**: the commands, the answers and the pictures it asks for. Think of this before you use it on
+  client work under a confidentiality agreement.
+- **The program is unsigned, and nobody independent has audited it.** Windows will warn you when you install it.
+
+**What to do**
+
+1. Connect only agents you trust, and give a code only to one you are connecting yourself.
+2. Open only the folders and programs the work needs. **Read only** is often enough.
+3. Leave **Allow scripts** and the MCP link off until you need them.
+4. Turn on two-factor sign-in for your Cloudflare account.
+5. Press **Pause** when you are done, and **Remove** agents you no longer use.
+6. Want a hard stop? In Settings, let the window ask you before scene changes, or before files and programs.
+
+**What protects you**
+
+| | |
+|---|---|
+| Folders | only the project folder is open. Others are off until you open them, read only or read and edit |
+| Programs | only the ones in your list |
+| New agents | need a one-time code from your window |
+| Deleting | Studiohand's own delete moves files to a trash folder in the project |
+| Mistakes in Blender | each change by an agent is one undo step |
+| Everything | **Pause** stops new commands at once, and the window shows what agents changed |
+
+It is a guard rail, not a prison. [Everything that is checked, and what is not](docs/safety.md).
 
 ## Start
 
-1. Download `Studiohand-Setup.exe` from the [releases page](https://github.com/Dolesh-avkalan/studiohand/releases/latest) and open it. No administrator rights.
-   (Windows may warn about a new, unsigned program: **More info > Run anyway**. The checksum is next to the file.)
-2. Press **Set up**. It finds your programs and connects them.
-3. Press **Connect an agent**:
-   - **Codex, Claude or Cursor on this PC:** press **Add to ...**, then restart that app.
-   - **Another agent on this PC:** copy the text and paste it to the agent.
-   - **An agent somewhere else:** **Somewhere else > Turn on remote access** puts a small broker into your own Cloudflare
-     account. You give the agent an address, it asks to connect, and you give it the one-time code from the window.
-     No keys go through the chat. [Step by step, with pictures](docs/remote-access.md).
-   - **An app that takes a link**, such as Claude or ChatGPT: same place, **Turn on the link**. Copy the address into the app and type in
-     the code from the window. [How, and what is different](docs/remote-access.md#or-use-an-mcp-link).
+1. Download `Studiohand-Setup.exe` from the [releases page](https://github.com/Dolesh-avkalan/studiohand/releases/latest) and open it.
+   Windows may warn about an unknown publisher: **More info > Run anyway**. The checksum is next to the file.
+2. Press **Set up**. It looks for your programs and connects them. Add others with **Add program**.
+3. Press **Connect an agent** and pick yours:
 
-Then ask it for something: *"Make a small preview of every video in my project"* or *"Look at my open Blender scene and tell me
-why the render is dark."*
+| Your agent | What to do |
+|---|---|
+| Codex, Claude or Cursor on this PC | **On this PC** > **Add to ...**, then restart that app |
+| Another agent on this PC | **On this PC**, copy the text and paste it to the agent |
+| An agent on another computer or in the cloud | **Somewhere else** > **Turn on remote access**. Give the agent the address, then the code from the window. [Step by step](docs/remote-access.md) |
+| An app that takes a link, such as ChatGPT | The same place, **Turn on the link**. Add the address in the app, then type in the code. [Step by step](docs/remote-access.md#or-use-an-mcp-link) |
+
+Then ask for something: *"Use Studiohand and tell me which programs you can use."*
 
 ## What the agent can do
 
@@ -47,10 +99,9 @@ why the render is dark."*
 | | |
 |---|---|
 | **Run it** | from its command line, with the output back, for seconds or hours |
-| **Script it** | send along its own Python, PowerShell, Nuke or Houdini script, where you allowed that |
-| **Extend it** | save what worked as a feature with a name and inputs, and share it as one small file |
+| **Script it** | with its own Python, PowerShell, Nuke or Houdini script, where you allowed that |
+| **Extend it** | save what worked as a feature, and share it as one small file |
 | **Handle files** | send, fetch and organise them in the folders you opened |
-| **Remember** | every project keeps its goal, decisions and notes |
 
 It can't click inside a program's windows.
 
@@ -59,27 +110,38 @@ It can't click inside a program's windows.
 | | |
 |---|---|
 | **See** | the viewport, a render, a node graph, the timeline; the scene, animation and sound as numbers |
-| **Change** | run scripts in the open scene, each as one undo step; read and edit ComfyUI graphs |
-| **Render** | in your Blender or in a second one in the background, while you keep working |
+| **Change** | run scripts in the open scene; read and edit ComfyUI graphs |
+| **Render** | in your Blender, or in a second one in the background while you keep working |
 | **Generate** | run ComfyUI workflows with results in the project folder; find and download models |
 
 The full list: [docs/capabilities.md](docs/capabilities.md).
 
-## What stays in your hands
+## What is tested
 
-- **Three levels.** Looking is free. For the rest, the agent asks in your chat when it matters, and follows what you tell it there. Want a hard stop? Let the window ask before scene changes, or before files and programs.
-- **Programs are yours to add.** Letting an agent run its own scripts in one is a separate switch, off by default.
-- **Folders are off until you open them**: off, read only, or read and edit, per drive or folder.
-- **Pause** stops everything at once. **Undo** takes back the agent's last change in Blender.
-- **Deleting means moving to a trash folder** in the project.
-- **Nothing leaves your PC** unless you set up the optional cloud broker, and then it carries only
-  encrypted messages. The optional MCP link is the exception: your own broker can read those.
+Version 0.7 on Windows 11, with Blender 5.2 and ComfyUI 0.46.
 
-It is a guard rail, not a prison: read [docs/safety.md](docs/safety.md) before you connect an agent you don't trust.
+| | |
+|---|---|
+| Codex desktop app on this PC | works |
+| Remote access through a real Cloudflare account | works |
+| MCP link with ChatGPT | works |
+| FFmpeg and PowerShell as added programs | works |
+| **Add to Claude**, **Add to Cursor**, MCP link with Claude | not tried with those apps yet |
+| Scripts in Nuke, Houdini or Maya | not tried yet |
 
-## Run it from source
+The app is for Windows. The command line is plain Python and is meant to run on Linux and macOS too.
+Something doesn't work? Please open an [issue](https://github.com/Dolesh-avkalan/studiohand/issues) with what `studiohand-cli doctor` says.
 
-Windows, Python 3.10 or newer:
+## More
+
+- [Remote access](docs/remote-access.md): Cloudflare and the MCP link, with pictures
+- [Setup](docs/setup.md): a second PC, the background Blender, updates, removing it
+- [Safety](docs/safety.md): what is checked, and what is not
+- [Add a tool](docs/add-a-tool.md): any program, and how agents add features to it
+- [How it works](docs/design.md): the parts, and why it is built this way
+- [ComfyUI](docs/comfy.md) · [Blender add-on](docs/blender-addon.md) · [Project folders](docs/project-format.md)
+
+**Run it from source** (Windows, Python 3.10 or newer):
 
 ```
 python -m venv .venv
@@ -88,28 +150,6 @@ python -m venv .venv
 ```
 
 Tests: `python scripts/run_tests.py`. Build the .exe: [docs/setup.md](docs/setup.md#build-the-exe).
-
-## More
-
-- [Remote access](docs/remote-access.md): set up Cloudflare, step by step
-- [Setup](docs/setup.md): a second PC, an agent on another computer, the background Blender, problems
-- [How it works](docs/design.md): the parts, and why it is built this way
-- [Safety](docs/safety.md): what is checked, and what is not
-- [Add a tool](docs/add-a-tool.md): any program, and how agents add features to it
-- [ComfyUI](docs/comfy.md) · [Blender add-on](docs/blender-addon.md) · [Project folders](docs/project-format.md)
-
-## State
-
-Version 0.7, tested on Windows 11 with Blender 5.2 and ComfyUI 0.46. The app is for Windows; the
-command line is plain Python and is meant to run on Linux and macOS too.
-
-| | |
-|---|---|
-| **Add to Codex** | used with the Codex desktop app |
-| **Add to Claude**, **Add to Cursor** | new, not tested with those apps yet |
-| **Turn on remote access** | used with a real Cloudflare account |
-
-Something doesn't work? Please open an issue with what `studiohand-cli doctor` says.
 
 Made by Dolesh Sao, with AI coding agents writing code under direction and review.
 Licence: [GPL-3.0-or-later](LICENSE).
