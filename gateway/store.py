@@ -174,6 +174,7 @@ class Settings:
             "blender_exe": None,
             "comfy_url": "http://127.0.0.1:8188",
             "worker": False,
+            "agents": [],       # paired agents on other computers, each with its own key
         }
 
     def _quarantine_broken(self):
@@ -452,19 +453,24 @@ class Settings:
         e2e_key = _new_secret({relay_auth})
         self.data["relay_auth"] = relay_auth
         self.data["e2e_key"] = e2e_key
+        self.data["agents"] = []
         self.save()
 
-    def connection(self, remote=False):
-        if remote:
-            broker_url = self.data.get("broker_url", "")
-            if not broker_url:
-                raise ValueError("No broker URL is set.")
-            live_url = broker_url
-        else:
-            live_url = f"http://127.0.0.1:{self.data.get('local_port', 9870)}"
+    def add_agent(self, name):
+        agent = {"id": secrets.token_hex(8), "name": name, "key": _new_secret(),
+                 "added": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        self.data["agents"] = [*self.data["agents"], agent]
+        self.save()
+        return agent
 
+    def remove_agent(self, agent_id):
+        self.data["agents"] = [a for a in self.data["agents"] if a["id"] != agent_id]
+        self.save()
+
+    def connection(self):
+        """How an agent on this PC connects. Agents elsewhere are paired and get their own key."""
         return {
-            "live_url": live_url,
+            "live_url": f"http://127.0.0.1:{self.data.get('local_port', 9870)}",
             "relay_auth": self.data.get("relay_auth", ""),
             "e2e_key": self.data.get("e2e_key", ""),
         }

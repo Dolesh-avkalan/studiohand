@@ -101,6 +101,7 @@ Write `studiohand` below as the command you were given (the installed `studiohan
 
 - Blender frozen or crashed (nothing answers) -> `restart-blender [NAME.blend]` (the gateway restarts it; `--force` if it still answers)
 - work in the headless worker Blender instead of the user's -> `--blender worker` on any command (or STUDIOHAND_BLENDER=worker); `blenders` lists them
+- connect to a Studiohand on another computer -> `pair ADDRESS --name "Claude Code"`, ask the person for the code, `pair --code CODE`
 - setup looks off / after a Blender restart -> `doctor`; add-on behind -> `update-addon` (tell the user)
 - projects: create / note / replay -> `project start|note|rerun --name P`
 - start and end a session -> `session start --project P` ... `session end --project P --summary ... --next ...`

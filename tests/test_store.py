@@ -325,20 +325,11 @@ class TestSettingsSet(StoreTestCase):
             s.set("local_port", 1)
 
 class TestConnection(StoreTestCase):
-    def test_connection_local_and_remote(self):
+    def test_connection(self):
         s = self.make_settings()
 
         c = s.connection()
         self.assertEqual(c["live_url"], f"http://127.0.0.1:{s.data['local_port']}")
-        self.assertEqual(c["relay_auth"], s.data["relay_auth"])
-        self.assertEqual(c["e2e_key"], s.data["e2e_key"])
-
-        with self.assertRaises(ValueError):
-            s.connection(remote=True)
-
-        s.set("broker_url", "https://broker.example")
-        c = s.connection(remote=True)
-        self.assertEqual(c["live_url"], "https://broker.example")
         self.assertEqual(c["relay_auth"], s.data["relay_auth"])
         self.assertEqual(c["e2e_key"], s.data["e2e_key"])
 

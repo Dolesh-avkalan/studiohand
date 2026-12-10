@@ -15,7 +15,7 @@
 // Several PCs connect by name; /cmd without a name goes to the primary PC. Each PC checks the
 // target again inside the encrypted message, so a wrong route can't run anything.
 
-const VERSION = 4;
+const VERSION = 5;
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 export default {
@@ -31,12 +31,58 @@ function json(body, status = 200) {
   });
 }
 
+// what an agent reads when a person gives it this address
+const steps = (origin) => `Studiohand: lets an AI agent work in the production programs on a person's PC
+(Blender, ComfyUI and others), with that person's permission.
+
+If the person asked you to connect, run these (Python 3.10 or newer):
+
+  curl -fLO ${origin}/kit.zip
+  python -m zipfile -e kit.zip .
+  cd studiohand
+  pip install cryptography
+  python client/client.py pair ${origin} --name "YOUR NAME"
+
+The Studiohand window on their PC then shows a code. Ask the person for it and run:
+
+  python client/client.py pair --code THE-CODE
+  python client/client.py doctor
+  python client/client.py session start
+
+Then read AGENTS.md: it has the rules and the commands. The key is kept in a private file
+in your home folder: never print it, copy it into a chat or commit it.
+`;
+
 export class RelayBroker {
   constructor(state, env) {
     this.state = state;
     this.env = env;
     this.pending = new Map();          // id -> {resolve, timer, ws}
     this.started = Date.now();
+    this.pairs = [];                   // times of the last pairing messages
+  }
+
+  // a paired agent: "agent.<id>.<HMAC of the id with this broker's key>". Only for /cmd, never for /ws.
+  async agentAllowed(req) {
+    const m = /^agent\.([0-9a-f]{16})\.([0-9a-f]{64})$/.exec(req.headers.get("x-relay-auth") || "");
+    if (!m || !this.env.AUTH_TOKEN) return false;
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey("raw", enc.encode(this.env.AUTH_TOKEN),
+      { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+    const mac = new Uint8Array(m[2].match(/../g).map((h) => parseInt(h, 16)));
+    return crypto.subtle.verify("HMAC", key, mac, enc.encode("agent:" + m[1]));
+  }
+
+  // send one message to a PC and wait for its answer
+  ask(gw, message, timeoutMs) {
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => this.settle(id, JSON.stringify(
+        { status: "error", error: `gateway did not respond in ${timeoutMs / 1000}s` })), timeoutMs);
+      this.pending.set(id, { resolve, timer, ws: gw });
+      try { gw.send(JSON.stringify({ id, ...message })); }
+      catch (_) { this.settle(id, JSON.stringify({ status: "error", error: "gateway send failed" })); }
+    });
   }
 
   authorized(req) {
@@ -107,8 +153,22 @@ export class RelayBroker {
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
 
+    // an agent nobody knows yet: the PC answers only while the person has pairing open
+    if (url.pathname === "/pair" && req.method === "POST") {
+      const now = Date.now();
+      this.pairs = this.pairs.filter((t) => now - t < 60000);
+      if (this.pairs.length >= 20) return json({ status: "error", error: "too many tries: wait a minute" }, 429);
+      this.pairs.push(now);
+      const size = parseInt(req.headers.get("content-length") || "0", 10);
+      if (!size || size > 4096) return json({ status: "error", error: "not a valid pairing message" }, 413);
+      const pair = await req.text();
+      const gw = this.gateway("");
+      if (!gw) return json({ status: "error", error: "the PC is not connected: ask the person to open Studiohand" }, 503);
+      return new Response(await this.ask(gw, { pair }, 20000), { headers: { "content-type": "application/json" } });
+    }
+
     if (url.pathname === "/cmd" && req.method === "POST") {
-      if (!this.authorized(req)) return new Response("forbidden", { status: 403 });
+      if (!this.authorized(req) && !(await this.agentAllowed(req))) return new Response("forbidden", { status: 403 });
       const body = await req.text();
       const want = (url.searchParams.get("gw") || "").toLowerCase();
       const gw = this.gateway(want);
@@ -119,18 +179,12 @@ export class RelayBroker {
       }
       const t = parseInt(url.searchParams.get("timeout") || "240", 10) || 240;
       const timeoutMs = Math.min(Math.max(t, 5), 600) * 1000;
-      const id = crypto.randomUUID();
-      const reply = await new Promise((resolve) => {
-        const timer = setTimeout(() => this.settle(id, JSON.stringify(
-          { status: "error", error: `gateway did not respond in ${timeoutMs / 1000}s` })), timeoutMs);
-        this.pending.set(id, { resolve, timer, ws: gw });
-        try { gw.send(JSON.stringify({ id, body })); }
-        catch (_) { this.settle(id, JSON.stringify({ status: "error", error: "gateway send failed" })); }
-      });
+      const reply = await this.ask(gw, { body }, timeoutMs);
       return new Response(reply, { status: 200, headers: { "content-type": "application/json" } });
     }
 
-    return json({ ok: true, note: "Studiohand broker", version: VERSION });
+    if (url.pathname === "/" && req.method === "GET") return new Response(steps(url.origin));
+    return json({ ok: false, error: "not found" }, 404);
   }
 
   // ---- hibernation API handlers ----

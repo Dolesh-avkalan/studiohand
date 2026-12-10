@@ -111,6 +111,15 @@ class Api:
     def connect_text(self, remote=False):
         return self._try(lambda: {"text": connect.text(self._s.settings, bool(remote))})
 
+    def open_pairing(self):
+        return self._try(self._s.pairing.open)
+
+    def refuse_pairing(self, rid):
+        return self._try(self._s.pairing.refuse, str(rid))
+
+    def remove_agent(self, agent_id):
+        return self._try(self._s.remove_agent, str(agent_id))
+
     def new_keys(self):
         return self._try(self._s.new_keys)
 

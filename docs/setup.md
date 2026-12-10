@@ -48,8 +48,12 @@ powershell -ExecutionPolicy Bypass -File cloudflare\setup-broker.ps1
 
 1. Your browser opens: allow the sign-in. The script puts the broker on your account and gives it this PC's key.
 2. It ends with an address. Put it in Settings > **Broker address**.
-3. Give the agent `Studiohand-agent-kit.zip` from the releases page.
-4. **Connect an agent** then shows a second text for other computers. It contains your keys: treat it like a password.
+3. Press **Connect an agent** and give the agent the text for another computer. It holds only the address, no keys.
+4. The agent asks to connect and the window shows a code. Copy it to the agent.
+
+The code works once and ends after 10 minutes. Each agent gets its own key; **Agents elsewhere** lists them, and **Remove** cuts one off.
+An agent works on the PC it was paired with. One whose computer is wiped after each session has to pair again.
+From the source: run `python scripts/build_exe.py --kit` before the script; it makes the command line that the broker hands to agents.
 
 ## Several PCs
 

@@ -2,6 +2,9 @@ name = "studiohand-broker"
 main = "relay_server_cf.js"
 compatibility_date = "2026-01-01"
 
+[assets]
+directory = "./public"      # kit.zip, the command line for agents
+
 [[durable_objects.bindings]]
 name = "RELAY"
 class_name = "RelayBroker"

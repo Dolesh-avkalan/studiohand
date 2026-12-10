@@ -10,3 +10,4 @@ connection.json
 .env
 .wrangler/
 node_modules/
+cloudflare/public/

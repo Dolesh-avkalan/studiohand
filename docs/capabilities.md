@@ -55,6 +55,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 | `folder` (folder) | keep a project's files together on the PC in the folder the agent manages: blends, renders, edit, AI outputs, references, audio, finals | `folder --project P   then   save --dest @/blend/P_v1.blend \| render --out @/renders/clip2/f_ \| put x.png --dest @/ai/ \| ls --path @/` | 0.1 |
 | `rm` (rm) | clean up: test renders, old versions, safety copies — in the managed folder (never the user's own folders) | `rm '@/renders/_test' --recursive --dry-run   then without --dry-run; rm --purge (after the user agrees)` | 0.1 |
 | `files` (put, get) | move files between you and the PC | `put music.mp3 --dest //Audio/ \| get //Renders/f001.png \| get //Renders/f_####.png --frames 1-90:10` | 0.1 |
+| `pair` (pair) | the person gave you an address and this computer is not connected yet, or your key was refused | `pair https://broker.example --name "Claude Code" \| pair --code ABCD-EFGH-JKMN` | 0.2 |
 | `pcs` (xfer, pcs) | there is more than one PC (each runs Studiohand and is connected to the same cloud broker): see which are online, run a command on one of them, or copy a file (render, asset, .blend) from one to another | `pcs \| xfer @/renders/teaser.mp4 --from studio --to laptop --dest @/final/ \| ls --path @/ --pc laptop` | 0.1 |
 | `comfy` (comfy, comfy_edit, comfy_run, comfy_download) | generate or process images / video with ComfyUI on the PC (local models, no credits): run any workflow, build one node by node, or edit the graph the user has open, like exec does in Blender. Paid cloud nodes are refused | `comfy run krea2-t2i --set prompt="a glass pen on slate" --set width=1024 --wait \| comfy canvas edit '[{"op":"set","node":8,"widget":"steps","value":12}]'` | 0.1 |
 | `agent-keys` (agent.fcurves, agent.keys, agent.clear_keys, agent.scene) | keyframes in Blender 5 layered actions: list, read, delete (whole curves or a frame range) | `agent.fcurves(obj); agent.keys(obj, 'Press'); agent.clear_keys(obj, r'CTRL_Hand.*location', start=72)` | 0.1 |
@@ -297,6 +298,11 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 - `put --overwrite`: replace an existing file
 - `get //path [-o out]`: download
 - `get 'DIR\sigh_####.png' --frames 700-740:5 [-o folder]`: many frames of a numbered sequence in one call (#### or %04d)
+
+### pair
+
+- `pair ADDRESS --name NAME`: ask to connect; the person's window shows a code for this request
+- `pair --code CODE`: finish with that code: saves this agent's own key in your home folder
 
 ### pcs
 

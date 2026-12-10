@@ -40,6 +40,7 @@ def version_file():
 
 def agent_kit():
     """The command line alone, for an agent on another computer. Plain Python, no keys."""
+    DIST.mkdir(exist_ok=True)
     kit = DIST / "Studiohand-agent-kit.zip"
     with zipfile.ZipFile(kit, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for name in ("client", "workflows", "templates", "docs", "relay_crypto.py", "AGENTS.md", "LICENSE"):
@@ -48,10 +49,16 @@ def agent_kit():
                 if f.is_file() and "__pycache__" not in f.parts:
                     z.write(f, Path("studiohand") / f.relative_to(ROOT))
         z.writestr("studiohand/requirements.txt", "cryptography>=43\n")
+    public = ROOT / "cloudflare" / "public"     # the broker hands it out
+    public.mkdir(exist_ok=True)
+    shutil.copy2(kit, public / "kit.zip")
     return kit
 
 
 def main():
+    if "--kit" in sys.argv:
+        print(agent_kit())
+        return
     if os.name != "nt":
         raise SystemExit("the .exe is built on Windows")
     shutil.rmtree(DIST, ignore_errors=True)

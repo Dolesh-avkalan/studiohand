@@ -39,3 +39,11 @@ Press **Pause**. Then Settings > **Make new keys**, which cuts off every agent o
 project's `events.jsonl`.
 
 Found a hole? Please report it privately through the repository's *Security* tab, not as a public issue.
+
+## How an agent elsewhere gets its key
+
+No key is ever shown or pasted. The agent and your PC each make a fresh key pair (X25519); the code from the window is
+mixed into the shared key, so a broker that swaps the public keys can't finish. The agent's own key then travels encrypted.
+The code is worthless once used or after 10 minutes, three wrong tries end a request, and your PC only listens for new
+agents after you press **Connect an agent**. The agent keeps its key in a private file in its home folder: whoever can read
+that file can act as that agent until you press **Remove**.

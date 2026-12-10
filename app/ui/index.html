@@ -890,6 +890,13 @@ dialog::backdrop {
         scroll-behavior: auto !important;
     }
 }
+.pair-code {
+    font-family: var(--mono, Consolas, monospace);
+    font-size: 28px;
+    letter-spacing: 0.08em;
+    user-select: all;
+}
+
 #welcome-connection-texts .detail {
     max-height: 104px;
 }
@@ -981,6 +988,17 @@ dialog::backdrop {
                     </div>
                 </header>
                 <div id="pcs-list"></div>
+            </section>
+
+            <section aria-labelledby="agents-heading">
+                <header class="section-header">
+                    <div class="section-heading">
+                        <h2 id="agents-heading">Agents elsewhere</h2>
+                        <span id="agents-count" class="count"></span>
+                    </div>
+                </header>
+                <div id="agents-list"></div>
+                <p id="agents-error" class="error" role="alert"></p>
             </section>
         </div>
 
@@ -1123,12 +1141,16 @@ dialog::backdrop {
     <header class="dialog-header">
         <div class="stack">
             <h2 id="connect-title">Connect an agent</h2>
-            <p class="muted">Copy this text and paste it to your AI agent.</p>
+            <p class="muted">Give the text to your AI agent.</p>
         </div>
         <button id="close-connect" class="quiet">Close</button>
     </header>
     <div class="dialog-body">
         <div id="connection-texts" class="stack" style="gap:18px"></div>
+        <section id="pair-section" aria-label="Agents asking to connect">
+            <div id="pair-list"></div>
+            <p id="pair-status" class="muted" role="status"></p>
+        </section>
     </div>
 </dialog>
 
@@ -1682,6 +1704,113 @@ dialog::backdrop {
             pc.online ? "Connected" : "Disconnected",
             pc.online ? "good" : "neutral"
         );
+    }
+
+    /* Agents on other computers: they ask, the person hands over a code. */
+
+    function createPairRequest(request) {
+        const row = el("div", "item stack");
+        const error = errorNode();
+        const note = el("p", "muted small");
+        const code = el("p", "pair-code", request.code);
+        note.setAttribute("role", "status");
+        row._title = el("p", "item-title");
+        row._ends = el("p", "muted small");
+        const buttons = el("div", "row");
+        buttons.append(
+            button("Copy code", async () => {
+                try {
+                    await copyText(code.textContent);
+                    text(note, "Copied. Paste it to the agent.");
+                } catch (err) {
+                    showError(error, safeError(err));
+                }
+            }, "primary"),
+            button("Not mine", control => void perform(
+                control, error, "refuse_pairing", [request.id]), "quiet")
+        );
+        row.append(row._title, code, buttons, row._ends, note, error);
+        return row;
+    }
+
+    function updatePairRequest(row, request) {
+        text(row._title, `${request.name} wants to connect`);
+        text(row._ends, `Works once. Ends in ${Math.ceil(request.expires_s / 60)} min.`);
+    }
+
+    let knownAgents = null;
+    const shownRequests = new Set();
+
+    function renderPairing(s) {
+        const requests = s.pairing.requests;
+        reconcile($("pair-list"), requests, r => r.id, createPairRequest, updatePairRequest, "");
+
+        const fresh = s.agents.find(a => knownAgents && !knownAgents.has(a.id));
+        knownAgents = new Set(s.agents.map(a => a.id));
+        const line = $("pair-status");
+        if (fresh) {
+            line._joined = `${fresh.name} is connected.`;
+        }
+        line.hidden = requests.length > 0;
+        text(line, line._joined || (!s.broker.url
+            ? "For an agent on another computer, set up remote access first (Connection settings)."
+            : s.pairing.open_s
+                ? "Waiting for an agent on another computer to ask. Its code appears here."
+                : "Closed for new agents. Close this panel and open it again."));
+
+        const unseen = requests.filter(r => !shownRequests.has(r.id));
+        if (unseen.length && !document.querySelector("dialog[open]:not(#connect-dialog)")) {
+            unseen.forEach(r => shownRequests.add(r.id));
+            line._joined = "";
+            if (!$("connect-dialog").open) {
+                openConnect();
+            }
+            $("pair-section").scrollIntoView({ block: "end" });
+        }
+    }
+
+    function createAgent(agent) {
+        const row = el("div", "item");
+        const main = el("div", "row");
+        const identity = el("div", "grow stack");
+        row._name = el("p", "item-title");
+        row._seen = el("p", "muted small");
+        const cancel = button("Cancel", () => arm(false), "quiet");
+        const remove = button("Remove", control => {
+            if (cancel.hidden) {
+                arm(true);
+            } else {
+                void perform(control, $("agents-error"), "remove_agent", [agent.id]);
+            }
+        }, "quiet");
+        function arm(on) {
+            cancel.hidden = !on;
+            text(remove, on ? "Remove now" : "Remove");
+        }
+        arm(false);
+        identity.append(row._name, row._seen);
+        main.append(identity, remove, cancel);
+        row.append(main);
+        return row;
+    }
+
+    function updateAgent(row, agent) {
+        text(row._name, agent.name);
+        text(row._seen, agent.seen_s === null
+            ? `Added ${new Date(agent.added).toLocaleDateString()}`
+            : agent.seen_s < 60 ? "Active now" : `Active ${Math.floor(agent.seen_s / 60)} min ago`);
+    }
+
+    function renderAgents(s) {
+        text($("agents-count"), s.agents.length || "");
+        reconcile($("agents-list"), s.agents, a => a.id, createAgent, updateAgent, "None connected.");
+    }
+
+    function openConnect() {
+        $("pair-status")._joined = "";
+        void perform($("connect-button"), $("topbar-error"), "open_pairing");
+        $("connect-dialog").showModal();
+        void loadConnectionTexts($("connection-texts"));
     }
 
     function renderPCs(s) {
@@ -2488,7 +2617,7 @@ dialog::backdrop {
             success: () => {
                 askNewKeys(false);
                 text($("new-keys-note"),
-                    "Done. Use Connect an agent to copy the new text.");
+                    "Done. Agents on other computers have to connect again.");
             }
         });
     });
@@ -2865,7 +2994,7 @@ dialog::backdrop {
             modes.push({
                 remote: true,
                 title: "Agent on another computer",
-                description: "For a connection through the cloud broker."
+                description: "It asks to connect, then its code appears below."
             });
         }
 
@@ -2962,10 +3091,7 @@ dialog::backdrop {
             el(
                 "p",
                 "private-warning",
-                brokerURL
-                    ? "The text for another computer contains your private " +
-                      "keys. Give it only to an agent you trust."
-                    : "Give it only to an agent you trust."
+                "Connect only agents you trust."
             )
         );
 
@@ -2981,8 +3107,7 @@ dialog::backdrop {
             return;
         }
 
-        $("connect-dialog").showModal();
-        void loadConnectionTexts($("connection-texts"));
+        openConnect();
     });
 
     $("close-connect").addEventListener("click", () => {
@@ -3165,6 +3290,8 @@ dialog::backdrop {
         renderRequests(s);
         renderConnection(s);
         renderPCs(s);
+        renderAgents(s);
+        renderPairing(s);
         renderPrograms(s);
         renderFolders(s);
         renderActivity(s);
@@ -3280,6 +3407,12 @@ dialog::backdrop {
                 latency_ms: 42,
                 error: null
             },
+            pairing: { open_s: 600, requests: [
+                { id: "r1", name: "Claude Code", code: "K7QM-4XHP-9TRA", expires_s: 590 }
+            ] },
+            agents: [
+                { id: "a1", name: "Codex", added: "2026-12-10T12:00:00Z", seen_s: 12 }
+            ],
             pcs: [
                 {
                     name: "studio-pc",
@@ -3703,6 +3836,20 @@ dialog::backdrop {
                 return ok();
             },
 
+            async open_pairing() {
+                return ok();
+            },
+
+            async refuse_pairing(id) {
+                state.pairing.requests = state.pairing.requests.filter(r => r.id !== id);
+                return ok();
+            },
+
+            async remove_agent(id) {
+                state.agents = state.agents.filter(a => a.id !== id);
+                return ok();
+            },
+
             async connect_text(remote) {
                 if (remote && !state.broker.url) {
                     return fail("Set a broker address first.");
@@ -3710,11 +3857,9 @@ dialog::backdrop {
 
                 return ok({
                     text: JSON.stringify({
-                        live_url: remote
+                        address: remote
                             ? state.broker.url
-                            : `http://127.0.0.1:${state.local.port}`,
-                        relay_auth: "preview only",
-                        e2e_key: "preview only"
+                            : `http://127.0.0.1:${state.local.port}`
                     }, null, 2)
                 });
             },

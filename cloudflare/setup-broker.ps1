@@ -11,6 +11,7 @@ $wrangler = @('--yes', 'wrangler@4')
 function Stop-Setup($text) { Write-Host "`n$text" -ForegroundColor Yellow; exit 1 }
 
 if (-not (Get-Command npx.cmd -ErrorAction SilentlyContinue)) { Stop-Setup 'Install Node.js first: https://nodejs.org' }
+if (-not (Test-Path 'public\kit.zip')) { Stop-Setup 'First run: python scripts/build_exe.py --kit' }
 $settings = if ($env:STUDIOHAND_HOME) { $env:STUDIOHAND_HOME } else { Join-Path $env:APPDATA 'Studiohand' }
 $file = Join-Path $settings 'config.json'
 if (-not (Test-Path $file)) { Stop-Setup 'Open Studiohand once first: it makes the key.' }

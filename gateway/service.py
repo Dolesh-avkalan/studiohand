@@ -25,6 +25,7 @@ import probe  # noqa: E402
 import relay_crypto as rc  # noqa: E402
 from approvals import Approvals  # noqa: E402
 from localserver import LocalServer  # noqa: E402
+from pairing import MAX_AGENTS, Pairing  # noqa: E402
 from store import Settings  # noqa: E402
 from workspace import Workspace  # noqa: E402
 
@@ -77,6 +78,8 @@ class Service:
         self._ws_conn = None
         self._broker_gen = 0
         self._undo_project = None
+        self.pairing = Pairing(self._new_agent)
+        self._agent_seen = {}
         self.reload()
 
     # ---- settings -> gateway config ----
@@ -87,6 +90,7 @@ class Service:
         Path(d["workspace"]).mkdir(parents=True, exist_ok=True)
         exe = d.get("blender_exe") or next((b["exe"] for b in probe.find_blenders()), None)
         self.key = rc.derive_key(d["e2e_key"])
+        self._agents = {a["id"]: (a["name"], rc.derive_key(a["key"])) for a in d["agents"]}
         self.cfg = {
             **gw.DEFAULTS, "addon_port": self.addon_port,
             "allow_tiers": d["allow_tiers"], "project_root": d["workspace"],
@@ -159,7 +163,7 @@ class Service:
         return "the person said no in the Studiohand window; ask them before trying another way"
 
     # ---- commands ----
-    def run(self, cmd, channel="local"):
+    def run(self, cmd, channel="local", agent=None):
         cid = str(cmd.get("id") or "")
         project = cmd.get("project") or "default"
         if not gw.targets_me(self.cfg, cmd):
@@ -180,7 +184,7 @@ class Service:
                     "ts": gw.utcnow(), "id": cid, "type": cmd.get("type"), "tier": tier,
                     "why": payload.get("why") or WORDS.get(cmd.get("type"), cmd.get("type")),
                     "status": resp.get("status"), "error": resp.get("error"),
-                    "elapsed_ms": resp.get("elapsed_ms"), "channel": channel})
+                    "elapsed_ms": resp.get("elapsed_ms"), "channel": channel, "agent": agent})
             except (ValueError, OSError) as e:
                 print(f"[studiohand] activity not written: {e}", file=sys.stderr)
         if resp.get("status") == "ok" and not (cmd.get("payload") or {}).get("_blender"):
@@ -193,23 +197,27 @@ class Service:
     def on_envelope(self, body, gw_name=None, channel="local"):
         """Encrypted command in, encrypted answer out; a repeated id never runs twice."""
         env = json.loads(body)
-        cmd = rc.open_env(self.key, env)        # raises on a wrong key, tampering or an old message
+        agent = env.get("agent")        # a paired agent names itself; only its own key opens the message
+        who, key = self._agents[agent] if agent is not None else (None, self.key)
+        cmd = rc.open_env(key, env)     # raises on a wrong key, tampering or an old message
         if not isinstance(cmd.get("ts"), (int, float)) or (channel == "cloud" and cmd["ts"] < self._since):
             # the list of ids already run starts empty with the app: an older message may be a replay
             raise ValueError("message without a valid time, or from before Studiohand started")
         cid = str(cmd.get("id") or env["id"])
         if cid != env["id"]:
             raise ValueError("command id does not match its envelope")
+        if agent is not None:
+            self._agent_seen[agent] = time.time()
         with self._seen_lock:
-            slot = self._seen.get(cid)
+            slot = self._seen.get((agent, cid))
             first = slot is None
             if first:
-                slot = self._seen[cid] = {"done": threading.Event(), "resp": None}
+                slot = self._seen[agent, cid] = {"done": threading.Event(), "resp": None}
                 while len(self._seen) > SEEN_MAX:
                     self._seen.pop(next(iter(self._seen)))
         if first:
             try:
-                slot["resp"] = self.run({**cmd, "id": cid}, channel)
+                slot["resp"] = self.run({**cmd, "id": cid}, channel, who)
             except Exception as e:      # noqa: BLE001 - the agent must always get an answer
                 slot["resp"] = {"id": cid, "status": "error", "error": f"{type(e).__name__}: {e}"}
             finally:
@@ -219,7 +227,7 @@ class Service:
         resp = slot["resp"]
         if first and cmd.get("type") == "get":
             slot["resp"] = {"id": cid, "status": "error", "error": "this part was already sent; ask again"}
-        return json.dumps(rc.seal(self.key, {"response": resp}, cid))
+        return json.dumps(rc.seal(key, {"response": resp}, cid))
 
     # ---- connections ----
     def start(self):
@@ -304,10 +312,12 @@ class Service:
         try:
             m = json.loads(raw)
             mid = m["id"]
-            reply = self.on_envelope(m["body"], channel="cloud")
+            reply = (json.dumps(self.pairing.handle(m["pair"])) if "pair" in m
+                     else self.on_envelope(m["body"], channel="cloud"))
         except Exception as e:      # noqa: BLE001
             print(f"[studiohand] refused a message: {type(e).__name__}", file=sys.stderr)
-            reply = json.dumps({"status": "error", "error": "message refused (wrong key, damaged or too old)"})
+            reply = json.dumps({"status": "error", "error": "message refused: this agent was removed, or the clock of one "
+                                                           "computer is wrong. Ask the person, then pair again"})
         try:
             with lock:
                 ws.send(json.dumps({"id": mid, "body": reply}))
@@ -417,6 +427,10 @@ class Service:
                 "broker": dict(self.broker), "pcs": pcs, "programs": list(self._probe["programs"]),
                 "folders": folders, "approvals": self.approvals.pending(),
                 "activity": self.workspace.recent(30), "undo_project": self._undo_project,
+                "pairing": self.pairing.state(),
+                "agents": [{"id": a["id"], "name": a["name"], "added": a["added"],
+                            "seen_s": int(time.time() - self._agent_seen[a["id"]]) if a["id"] in self._agent_seen else None}
+                           for a in d["agents"]],
                 "settings": {"gateway_name": me, "workspace": d["workspace"], "ask_tiers": d["ask_tiers"],
                              "worker": d["worker"], "broker_url": d["broker_url"], "comfy_url": d["comfy_url"]},
                 "first_run": not d.get("setup_done")}
@@ -449,8 +463,22 @@ class Service:
             threading.Thread(target=self.start_program if value else self._stop_worker,
                              args=("worker",) if value else (), daemon=True).start()
 
+    # ---- agents on other computers ----
+    def _new_agent(self, name):
+        d = self.settings.data
+        if len(d["agents"]) >= MAX_AGENTS:
+            raise PermissionError("too many agents: the person has to remove one first")
+        a = self.settings.add_agent(name)
+        self.reload()
+        return {"agent": a["id"], "e2e_key": a["key"], "relay_auth": rc.agent_token(d["relay_auth"], a["id"])}
+
+    def remove_agent(self, agent_id):
+        """Cuts off this agent at once; the others keep working."""
+        self.change(self.settings.remove_agent, agent_id)
+
     def new_keys(self):
-        """Cuts off every agent that has the old keys."""
+        """Cuts off every agent on another computer."""
+        self.pairing.close()
         self.change(self.settings.new_keys)
         self.start_local()
         self.start_broker()

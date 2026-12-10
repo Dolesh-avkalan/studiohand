@@ -739,6 +739,21 @@ CAPABILITIES = [
         ],
     },
     {
+        "id": "pair",
+        "group": "project",
+        "sheet": 'connect to a Studiohand on another computer -> `pair ADDRESS --name "Claude Code"`, ask the person for the code, `pair --code CODE`',
+        "covers": ["pair"],
+        "use_when": "the person gave you an address and this computer is not connected yet, or your key was refused",
+        "example": 'pair https://broker.example --name "Claude Code" | pair --code ABCD-EFGH-JKMN',
+        "since": "0.2",
+        "card": "",
+        "options": {
+            "pair ADDRESS --name NAME": "ask to connect; the person's window shows a code for this request",
+            "pair --code CODE": "finish with that code: saves this agent's own key in your home folder",
+        },
+        "replaces": [],
+    },
+    {
         "id": "pcs",
         "group": "files",
         "sheet": 'copy a file between two PCs / pick the PC -> `pcs`; `xfer PATH --from A --to B --dest @/ai/`; `--pc B` on any command',

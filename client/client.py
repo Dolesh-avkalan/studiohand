@@ -74,7 +74,7 @@ def load_config(path=None):
     if not path and all(env.values()):
         cfg = env
     else:
-        for f in [path] if path else ["studiohand.json", settings_home() / "config.json"]:
+        for f in [path] if path else ["studiohand.json", settings_home() / "config.json", settings_home() / "agent.json"]:
             if Path(f).is_file():
                 try:
                     cfg = json.loads(Path(f).read_text(encoding="utf-8-sig"))
@@ -87,8 +87,8 @@ def load_config(path=None):
                "pc_name": cfg.get("gateway_name")}
     if not cfg or not cfg.get("relay_auth") or not cfg.get("e2e_key") \
             or not (cfg.get("local_url") or cfg.get("live_url")):
-        raise SystemExit("not connected to a Studiohand: open the Studiohand app on this PC, or save the "
-                         "text from its \"Connect an agent\" as studiohand.json in this folder")
+        raise SystemExit("not connected to a Studiohand: open the Studiohand app on this PC, or for a PC "
+                         "somewhere else run `pair ADDRESS` (the person sees the address under Connect an agent)")
     return cfg
 
 
@@ -114,13 +114,18 @@ def _post(cfg, url, cmd, timeout, pc):
     import relay_crypto
     key = relay_crypto.derive_key(cfg["e2e_key"])
     env = relay_crypto.seal(key, {**cmd, "ts": time.time()}, cmd["id"])
+    if cfg.get("agent"):
+        env["agent"] = cfg["agent"]
     req = urllib.request.Request(
         f"{url.rstrip('/')}/cmd?timeout={min(int(timeout), 580)}" + (f"&gw={pc}" if pc else ""),
         data=json.dumps(env).encode("utf-8"), method="POST",
         headers={"content-type": "application/json", "user-agent": "studiohand-client/1.0",
                  "x-relay-auth": cfg["relay_auth"]})
     with urllib.request.urlopen(req, timeout=int(timeout) + 20) as r:
-        return relay_crypto.open_env(key, json.loads(r.read().decode("utf-8"))).get("response") or {}
+        reply = json.loads(r.read().decode("utf-8"))
+    if "ct" not in reply:       # the broker or the PC refused it before opening it
+        raise RuntimeError(reply.get("error") or "no answer")
+    return relay_crypto.open_env(key, reply).get("response") or {}
 
 
 def live_request(cfg, ctype, payload, timeout, project="default", pc=None):
@@ -146,7 +151,7 @@ def live_request(cfg, ctype, payload, timeout, project="default", pc=None):
             except urllib.error.HTTPError as e:
                 text = e.read(2000).decode("utf-8", "replace")
                 if e.code in (401, 403):
-                    raise RuntimeError("the gateway refused the key: copy the connection again from the app")
+                    raise RuntimeError("the key was refused: run `pair ADDRESS` again")
                 problem = f"{name}: HTTP {e.code} {text[:200]}"
                 if e.code in (408, 502, 504, 520, 522, 524):
                     reached, routes = True, [(name, url)]
@@ -376,6 +381,65 @@ def _health(url):
         return json.loads(r.read().decode("utf-8") or "{}")
 
 
+def _private_file(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        json.dump(data, f)
+
+
+def run_pair(args):
+    """Connect to a PC somewhere else: ask, get the code from the person, receive an own key."""
+    import urllib.error
+    import urllib.request
+    from urllib.parse import urlsplit
+    import relay_crypto as rc
+    waiting = settings_home() / "pairing.json"
+
+    def send(url, msg):
+        req = urllib.request.Request(url + "/pair", data=json.dumps(msg).encode(), method="POST",
+                                     headers={"content-type": "application/json", "user-agent": "studiohand-client/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=40) as r:
+                reply = json.loads(r.read(65536))
+        except urllib.error.HTTPError as e:
+            raise SystemExit(f"pairing did not work: {e.read(500).decode('utf-8', 'replace') or e}") from None
+        except (OSError, ValueError) as e:
+            raise SystemExit(f"can't reach {url}: {getattr(e, 'reason', e)}") from None
+        if reply.get("status") != "ok":
+            raise SystemExit(f"pairing did not work: {reply.get('error') or 'no answer'}")
+        return reply
+
+    if not args.code:
+        u = urlsplit(args.url or "")
+        if not u.hostname or (u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost")):
+            raise SystemExit("usage: pair https://ADDRESS --name \"Claude Code\"")
+        url = f"{u.scheme}://{u.netloc}"
+        private, public = rc.pair_keys()
+        r = send(url, {"op": "start", "name": args.name, "pub": public})
+        _private_file(waiting, {"url": url, "id": r["id"], "private": private, "public": public, "pc": r["pub"]})
+        return _out({"status": "ok", "next": "The Studiohand window on the person's PC now shows a code. Ask them for it, "
+                                             "then run: pair --code CODE (within 10 minutes)"})
+    if not waiting.is_file():
+        raise SystemExit("run `pair ADDRESS` first: the code belongs to that request")
+    w = json.loads(waiting.read_text(encoding="utf-8"))
+    key = rc.pair_key(w["private"], w["pc"], args.code, w["id"], w["public"], w["pc"])
+    r = send(w["url"], {"op": "finish", "id": w["id"], "proof": rc.seal(key, {"pair": w["id"]}, f"{w['id']}:agent")})
+    try:
+        if r["sealed"]["id"] != f"{w['id']}:pc":
+            raise ValueError("wrong answer")
+        mine = rc.open_env(key, r["sealed"])
+    except Exception:       # noqa: BLE001
+        raise SystemExit("the answer did not come from that PC: nothing was saved. Start again") from None
+    target = settings_home() / "agent.json"
+    _private_file(target, {"live_url": w["url"], **mine})
+    waiting.unlink(missing_ok=True)
+    own = (settings_home() / "config.json").is_file()
+    _out({"status": "ok", "connected": w["url"], "key_file": str(target),
+          "next": (f"this computer has its own Studiohand: add --config \"{target}\" to reach the other PC. " if own else "")
+          + "Run: doctor, then session start. Never print or commit the key file."})
+
+
 def run_pcs(cfg, args):
     """Which PCs are connected right now."""
     pcs, errors = {}, []
@@ -452,6 +516,8 @@ def _slug(name):
 def run(args):
     if args.command == "capabilities":
         return run_capabilities(args)
+    if args.command == "pair":
+        return run_pair(args)
     cfg = load_config(getattr(args, "config", None))
     try:
         return _run(args, cfg)
@@ -1639,6 +1705,11 @@ def build_parser():
     sub.add_parser("blenders", parents=[common],
                    help="the Blenders on the PC: the user's (main) and headless workers, "
                         "with their open file and whether each is online")
+    p = sub.add_parser("pair", parents=[common],
+                       help="connect to a Studiohand on another computer: ask, then finish with the code the person gives you")
+    p.add_argument("url", nargs="?", default=None, help="the address the person gave you")
+    p.add_argument("--name", default="An agent", help="your name, shown to the person, e.g. \"Claude Code\"")
+    p.add_argument("--code", default=None, help="the code from the Studiohand window")
     sub.add_parser("pcs", parents=[common],
                    help="list the PCs (gateways) connected")
 
