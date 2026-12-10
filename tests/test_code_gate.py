@@ -65,12 +65,37 @@ class KnownTricks(unittest.TestCase):
                      "import bpy\nbpy.ops.wm.path_open(filepath='x.exe')",
                      "import bpy\nbpy.ops.preferences.addon_enable(module='x')",
                      "import bpy\nbpy.ops.wm.save_as_mainfile(filepath='C:/x.blend')",
-                     "import bpy\nbpy.ops.wm.quit_blender()"):
+                     "import bpy\nbpy.ops.wm.quit_blender()",
+                     "import re\nre.enum.bltns.exec('x')", "from re import enum\nenum.bltns",
+                     "import re as r\nr.enum", "import re\nq = re\nq.enum.bltns", "import re\n[re][0].enum",
+                     "import json.decoder as d", "from json import decoder", "import json\njson.decoder.scanner",
+                     "import statistics\nstatistics.random", "import random\nrandom._os",
+                     "import numpy as np\nnp._mat.defmatrix.N.fromnumeric._methods.pickle.io.open('x')",
+                     "import bpy\nbpy.utils._addon_utils.enable('x')", "import bpy\ngetattr(bpy.utils, '_os')",
+                     "import bpy\nbpy.utils.modules_from_path('x', set())",
+                     "import bpy\nbpy.utils.load_scripts_extensions()",
+                     "import bpy\nbpy.utils.keyconfig_set('x.py')",
+                     "import bpy\nbpy.data.texts[0].use_module = True",
+                     "d.driver.expression = \"__import__('os').system('x')\"",
+                     "d.driver.expression = 'a' + 'b'", "setattr(d, 'expression', 'x')",
+                     "for d.expression in ['x']: pass", "a.expression, b = 'x', 1",
+                     *(f"import bpy\nbpy.ops.{op}()" for op in (
+                         "preferences.keyconfig_activate", "preferences.keyconfig_import",
+                         "file.external_operation", "image.project_edit", "render.play_rendered_anim",
+                         "text.jump_to_file_at_point", "preferences.script_directory_add",
+                         "extensions.package_uninstall", "extensions.package_upgrade_all",
+                         "extensions.package_install_marked", "extensions.package_disable",
+                         "extensions.userpref_allow_online"))):
             self.assertIsNotNone(gw.check_code(code), code)
 
     def test_still_fine(self):
         for code in ("from bpy import data, ops", "from math import sin, cos",
-                     "from collections import defaultdict",
+                     "from collections import defaultdict", "from collections.abc import Iterable",
+                     "import collections.abc", "import math as m, random, json, time\n"
+                     "x = m.sin(random.random()) + time.time()\njson.dumps({'a': x})",
+                     "import re\nre.sub('a', 'b', 'c', flags=re.I)", "p._replace(x=1)",
+                     "import numpy as np\nnp.linalg.norm(np.random.rand(3))",
+                     "d.driver.expression = 'sin(frame / 24) * var'", "print(d.driver.expression)",
                      "import bpy\nmatch bpy.context.object:\n    case object(name=n): print(n)"):
             self.assertIsNone(gw.check_code(code), code)
 

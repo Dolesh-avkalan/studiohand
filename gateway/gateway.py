@@ -20,6 +20,8 @@ import base64
 import fnmatch
 import hashlib
 import json
+import types
+import importlib
 import os
 import re
 import shutil
@@ -162,15 +164,21 @@ FORBIDDEN_ATTRS = {"system", "popen", "spawn", "spawnv", "fork", "forkpty", "lau
                    "ctypes", "_ctypes",  # ndarray.ctypes reaches the ctypes module
                    # ways to run unchecked code or reach other modules from inside Blender
                    "as_module", "run_script", "python_file_run", "execute_preset", "execfile",
+                   "use_module", "modules_from_path", "load_scripts_extensions",
+                   "keyconfig_set", "keyconfig_activate", "keyconfig_import", "bltns",
                    "load_scripts", "driver_namespace", "url_open", "addon_install",
-                   "package_install", "package_install_files",
+                   "package_install", "package_install_files", "package_install_marked",
+                   "package_uninstall", "package_uninstall_marked", "package_uninstall_system",
+                   "package_upgrade_all", "package_disable", "userpref_allow_online",
+                   "script_directory_add",
                    "os", "_os", "sys", "_sys", "modules", "builtins", "importlib", "subprocess",
                    "shutil", "codecs", "attrgetter", "methodcaller",
                    # stack frames lead to every module's globals
                    "gi_frame", "cr_frame", "ag_frame", "tb_frame", "f_back", "f_globals",
                    "f_builtins", "f_locals", "gi_code", "cr_code", "ag_code",
                    # Blender operators that start programs, or change its settings and add-ons
-                   "path_open", "external_edit", "addon_enable", "addon_disable", "addon_remove",
+                   "path_open", "external_edit", "project_edit", "external_operation",
+                   "play_rendered_anim", "jump_to_file_at_point", "addon_enable", "addon_disable", "addon_remove",
                    "addon_refresh", "app_template_install", "save_userpref", "save_homefile",
                    "read_homefile", "read_factory_settings", "read_factory_userpref",
                    "read_userpref", "quit_blender",
@@ -182,6 +190,25 @@ FORBIDDEN_ATTRS = {"system", "popen", "spawn", "spawnv", "fork", "forkpty", "lau
 # code (Blender renames things between releases) without opening a way to
 # reach __globals__/__builtins__ through computed names.
 LITERAL_ATTR_FUNCS = {"getattr", "setattr"}
+# _names are a module's own business, and often the modules it imported (bpy.utils._os)
+PRIVATE_OK = {"_asdict", "_replace", "_fields", "_make"}        # namedtuple's public methods
+# The standard modules above import others under plain names (re.enum.bltns is builtins), so
+# only their own functions and classes may be used, never a module inside them.
+PLAIN_MODULES = ALLOWED_MODULES - {"bpy", "bmesh", "mathutils", "numpy"}
+SUBMODULES_OK = {"collections": {"abc"}}
+
+
+def _attr_refused(name):
+    return (name in FORBIDDEN_ATTRS or (name.startswith("_") and name not in PRIVATE_OK)) \
+        and name not in ("__name__", "__doc__")
+
+
+def _leads_to_module(module, attr):
+    """Is `module.attr` another module (or not there at all)?"""
+    if attr in SUBMODULES_OK.get(module, ()):
+        return False
+    value = getattr(importlib.import_module(module), attr, None)
+    return value is None or isinstance(value, types.ModuleType)
 
 
 def _literal_attr_ok(call):
@@ -190,7 +217,7 @@ def _literal_attr_ok(call):
     a = call.args[1]
     if not (isinstance(a, ast.Constant) and isinstance(a.value, str)):
         return False
-    return not a.value.startswith("__") and a.value not in FORBIDDEN_ATTRS
+    return not _attr_refused(a.value) and a.value != "expression"
 
 
 # ---------------------------------------------------------------- code safety
@@ -204,6 +231,9 @@ def check_code(code: str):
         return f"syntax error: {e}"
     ok_funcs = set()   # getattr/setattr Name nodes used as vetted direct calls
     np_names = set()   # names bound to the numpy module (import numpy [as np])
+    plain = {}         # names bound to a standard module -> that module
+    plain_ok = set()   # their Name nodes used as the base of an attribute access
+    expr_ok = set()    # driver expressions written as checked text
     np_ok = set()      # numpy Name nodes used as the base of an attribute access
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
@@ -218,6 +248,18 @@ def check_code(code: str):
                     if alias.name != "numpy":
                         return f"import not allowed: {alias.name} (only 'import numpy')"
                     np_names.add(alias.asname or "numpy")
+                if alias.name in PLAIN_MODULES:
+                    plain[alias.asname or alias.name] = alias.name
+                elif alias.name.split(".")[0] in PLAIN_MODULES and alias.name != "collections.abc":
+                    return f"import not allowed: {alias.name}"
+        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) \
+                and isinstance(node.value.value, str):
+            for t in node.targets:
+                if isinstance(t, ast.Attribute) and t.attr == "expression":
+                    reason = check_code(node.value.value.strip() or "0")
+                    if reason:
+                        return f"driver expression: {reason}"
+                    expr_ok.add(id(t))
         elif isinstance(node, ast.ImportFrom) and node.module \
                 and node.module.split(".")[0] == "numpy":
             if node.module != "numpy":
@@ -228,9 +270,14 @@ def check_code(code: str):
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
                 and node.value.id in np_names:
-            if node.attr in NUMPY_FORBIDDEN:
+            if node.attr in NUMPY_FORBIDDEN or node.attr.startswith("_"):
                 return f"numpy.{node.attr} not allowed (numpy file I/O is blocked)"
             np_ok.add(id(node.value))
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
+                and node.value.id in plain:
+            if _leads_to_module(plain[node.value.id], node.attr):
+                return f"attribute not allowed: {plain[node.value.id]}.{node.attr}"
+            plain_ok.add(id(node.value))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -242,27 +289,31 @@ def check_code(code: str):
                 return f"import not allowed: {node.module}"
             names = [*(node.module or "").split(".")[1:], *(a.name for a in node.names)]
             for name in names:          # `from random import _os` would hand over the os module
-                if name == "*" or name.startswith("_") or name in FORBIDDEN_ATTRS:
+                if name == "*" or _attr_refused(name) or (
+                        node.module in PLAIN_MODULES and name in {a.name for a in node.names}
+                        and _leads_to_module(node.module, name)):
                     return f"import not allowed: {node.module}.{name}"
         elif isinstance(node, ast.MatchClass):      # case object(__globals__=g)
             for name in node.kwd_attrs:
-                if name.startswith("__") or name in FORBIDDEN_ATTRS:
+                if _attr_refused(name):
                     return f"attribute not allowed: {name}"
         elif isinstance(node, ast.Name):
             if node.id in FORBIDDEN_NAMES:
                 return f"name not allowed: {node.id}"
             if node.id in LITERAL_ATTR_FUNCS and id(node) not in ok_funcs:
                 return f"name not allowed: {node.id} (only as a direct call with a literal name)"
+            if node.id in plain and id(node) not in plain_ok and not isinstance(node.ctx, ast.Store):
+                return f"name not allowed: {node.id} (use the module only as {node.id}.something)"
             if node.id in np_names and id(node) not in np_ok \
                     and not isinstance(node.ctx, ast.Store):
                 return (f"name not allowed: {node.id} (use the numpy module only as "
                         f"{node.id}.something, not as a value)")
         elif isinstance(node, ast.Attribute):
-            if node.attr in FORBIDDEN_ATTRS:
+            if _attr_refused(node.attr):
                 return f"attribute not allowed: {node.attr}"
-            if node.attr.startswith("__") and node.attr.endswith("__") \
-                    and node.attr not in ("__name__", "__doc__"):
-                return f"attribute not allowed: {node.attr}"
+            if node.attr == "expression" and not isinstance(node.ctx, ast.Load) and id(node) not in expr_ok:
+                return ("a driver expression must be plain text, e.g. "
+                        "driver.expression = 'frame / 24' (Blender runs it, so it is checked)")
     return None
 
 
