@@ -14,6 +14,16 @@ MODULE = "studiohand_addon"
 RESTART = "Close Blender and open it again, whenever it suits you. Then it connects by itself."
 
 
+def refresh_addons():
+    """After an update of Studiohand: give each Blender that has the add-on the new one."""
+    for b in probe.find_blenders():
+        if b["addon"]:
+            try:
+                probe.install_blender_addon(b["version"], str(ROOT / "addon" / f"{MODULE}.py"))
+            except (OSError, ValueError) as e:
+                print(f"[studiohand] add-on not updated in Blender {b['version']}: {e}", file=sys.stderr)
+
+
 class Setup:
     def __init__(self, service):
         self.s = service

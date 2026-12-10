@@ -12,7 +12,7 @@ when it suits you: it then connects by itself.
 **Windows warns about the file.** The program is not signed. Compare the checksum
 (`Get-FileHash Studiohand-Setup.exe`) with the `.sha256` file from the releases page, or build it yourself.
 
-**Update:** close Studiohand, open the new setup file, then press **Set up** again for the new add-on.
+**Update:** close Studiohand, open the new setup file, then close and open Blender once. The add-on is updated by itself.
 **Remove:** delete the two folders above, the Start menu entry, and in `%APPDATA%\Blender Foundation\Blender\<version>\scripts`
 the files `addons\studiohand_addon.py` and `startup\studiohand_start.py`.
 

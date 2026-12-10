@@ -149,6 +149,7 @@ def main():
         ctypes.windll.user32.MessageBoxW(None, "Studiohand is already open.", "Studiohand", 0x40)
         return
     service = Service()
+    setup_steps.refresh_addons()
     service.start()
     if args.headless:
         print(f"Studiohand {VERSION}: {service.settings.data['gateway_name']} is ready. Ctrl+C stops it. "
