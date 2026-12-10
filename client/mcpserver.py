@@ -115,12 +115,12 @@ class Server:
         return [tool("studiohand_look", "Look with Studiohand",
                      "Look at the programs on the person's PC without changing anything: " + ", ".join(sorted(LOOK))
                      + '; also "app list", "feature list|show", "project list", "session start", "comfy status|models|nodes|workflows". '
-                       "Pictures come back as images. Add --help to a command for its options.",
+                       "Pictures come back as images. --help after a command shows its options.",
                      readOnlyHint=True, openWorldHint=False),
                 tool("studiohand", "Work with Studiohand",
                      "Run any Studiohand command on the person's PC: change the open Blender scene (exec), render, save, "
-                     "ComfyUI, other programs, project files. Find commands with "
-                     '["capabilities","--search","WORD"]. Give changes --why.',
+                     "ComfyUI, other programs, project files. capabilities --search WORD lists matching commands; "
+                     "the optional --why is a short note shown in the Studiohand window.",
                      readOnlyHint=False, destructiveHint=True, openWorldHint=False)]
 
     def command(self):

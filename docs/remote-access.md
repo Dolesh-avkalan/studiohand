@@ -82,6 +82,9 @@ stops until midnight UTC. Agents on the same PC keep working. On a paid Cloudfla
 
 ## When something stops
 
+**Closing the Studiohand window closes the connection.** Agents can't reach the PC until you open it again; the pairing is kept,
+so nobody has to connect again. The same goes for a PC that is off or asleep. Minimise the window to keep working.
+
 Press **Try again** after each fix: it goes on where it can.
 
 | The window says | Do this |
