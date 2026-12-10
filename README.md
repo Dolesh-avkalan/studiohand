@@ -86,7 +86,7 @@ command line is plain Python and is meant to run on Linux and macOS too.
 |---|---|
 | **Add to Codex** | used with the Codex desktop app |
 | **Add to Claude**, **Add to Cursor** | new, not tested with those apps yet |
-| **Turn on remote access** | new, still being tested. `cloudflare/setup-broker.ps1` sets up the same broker and has been used |
+| **Turn on remote access** | used with a real Cloudflare account |
 
 Something doesn't work? Please open an issue with what `studiohand-cli doctor` says.
 
