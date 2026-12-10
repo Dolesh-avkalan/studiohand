@@ -1,0 +1,11 @@
+name = "studiohand-broker"
+main = "relay_server_cf.js"
+compatibility_date = "2026-01-01"
+
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "RelayBroker"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayBroker"]   # SQLite-backed = allowed on the Free plan

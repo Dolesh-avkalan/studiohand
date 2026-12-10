@@ -1,0 +1,41 @@
+# Safety
+
+Studiohand gives a program that can be wrong, or be misled by text it reads, access to your work. This page says what
+protects you and where that ends.
+
+## What is checked
+
+| | How |
+|---|---|
+| Who may send commands | a random key made on your PC, plus AES-256-GCM encryption of every message. An altered, old or repeated message is refused |
+| Web pages on your PC | the local address accepts no browser requests (any `Origin` is refused) and no foreign host names |
+| What needs you | level A (look) runs, B (scene) runs or asks, C (files, programs) asks. You choose for B and C |
+| Which files | only the project folder and folders you opened. Links are followed first, then checked. A folder set to Off wins over an open parent |
+| Studiohand itself | its settings, keys, approvals and program files can't be read or changed by any command, even inside an open folder |
+| Background scripts | you see the whole text; the approval belongs to its SHA-256. One changed character asks again |
+| Scripts in Blender | the code is parsed and refused if it uses files, processes, the network, other modules or Python's inner parts |
+| Programs | only those in your list. Command shells and script hosts can't be added. Paths in the arguments must be inside open folders |
+| ComfyUI | only on this PC; nodes that cost money and file paths outside the project are refused |
+| Your work | unsaved changes are kept before anything closes a file; each change is one undo step; deleting moves to a trash folder |
+
+Requests show what will run, not only what the agent says about it.
+
+## What is not
+
+- **The script check is a filter, not a sandbox.** Python inside Blender is powerful, and a determined attacker may
+  find a way we haven't. Known tricks are in [the tests](../tests/test_code_gate.py). Allowed scripts can also have
+  Blender write its own files (an export or an image) wherever you can write.
+  For an agent or scene you don't trust, set **Scene changes** to ask first.
+- **A program that runs scripts can do what you can do.** Allowing `hython`, Nuke or Unreal with a script means trusting that script.
+- **"Allow for this session" is broad**: it covers every request of that kind in that project until you close the app or press Pause.
+- **An agent on this PC is your user account.** If the agent itself may run any command or edit any file, Studiohand can't hold
+  it back outside of Studiohand, and it could read the key. Use the agent's own permission settings as well.
+- **The cloud broker sees** your PC's name, when messages pass and how big they are. Not what is in them.
+- **The program is unsigned**, and nobody independent has audited it.
+
+## If something goes wrong
+
+Press **Pause**. Then Settings > **Make new keys**, which cuts off every agent on another computer. An agent on this PC finds the new keys by itself: keep it paused, or stop it. What happened is in each
+project's `events.jsonl`.
+
+Found a hole? Please report it privately through the repository's *Security* tab, not as a public issue.

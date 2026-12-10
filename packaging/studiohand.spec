@@ -1,0 +1,18 @@
+# PyInstaller: two programs that share one folder. Build with scripts/build_exe.py.
+import os
+root = os.path.abspath(os.path.join(SPECPATH, ".."))
+p = lambda *a: os.path.join(root, *a)
+datas = [(p("app", "ui"), "app/ui"), (p("addon", "studiohand_addon.py"), "addon"),
+         (p("comfy_addon"), "comfy_addon"), (p("jobs"), "jobs"), (p("templates"), "templates"),
+         (p("workflows"), "workflows"), (p("AGENTS.md"), "."), (p("docs"), "docs"), (p("LICENSE"), ".")]
+paths = [root, p("gateway"), p("client")]
+skip = ["numpy", "PIL", "tkinter", "unittest", "pytest", "IPython"]
+app = Analysis([p("app", "main.py")], pathex=paths, datas=datas, excludes=skip,
+               hiddenimports=["comfy_adapter", "websocket"])
+cli = Analysis([p("client", "client.py")], pathex=paths, excludes=skip + ["webview"], hiddenimports=["relay_crypto"])
+icon, version = p("packaging", "studiohand.ico"), os.environ.get("STUDIOHAND_VERSION_FILE")
+app_exe = EXE(PYZ(app.pure), app.scripts, exclude_binaries=True, name="Studiohand", console=False, upx=False,
+              icon=icon, version=version)
+cli_exe = EXE(PYZ(cli.pure), cli.scripts, exclude_binaries=True, name="studiohand-cli", console=True, upx=False,
+              icon=icon, version=version)
+COLLECT(app_exe, app.binaries, app.datas, cli_exe, cli.binaries, cli.datas, name="Studiohand", upx=False)

@@ -1,0 +1,3 @@
+# jobs/ must keep the exact bytes that were fingerprinted, on every OS
+jobs/*.py text eol=lf
+jobs/manifest.json text eol=lf

@@ -1,0 +1,79 @@
+# Setup
+
+## The normal way
+
+Open `Studiohand-Setup.exe`, press **Set up**, copy the text to your agent. The app goes to
+`%LOCALAPPDATA%\Programs\Studiohand`, its settings to `%APPDATA%\Studiohand`.
+
+Set up does four things: makes the project folder (`Documents\Studiohand`), looks for production programs,
+puts an add-on into Blender 4.2 or newer, and looks for ComfyUI. If Blender is open, it asks you to save and
+close it once, because an open Blender would overwrite the setting.
+
+**Windows warns about the file.** The program is not signed. Compare the checksum
+(`Get-FileHash Studiohand-Setup.exe`) with the `.sha256` file from the releases page, or build it yourself.
+
+**Update:** close Studiohand, open the new setup file, then press **Set up** again for the new add-on.
+**Remove:** delete the two folders above and the Start menu entry.
+
+## Let the agent check it
+
+```
+studiohand-cli doctor
+```
+
+names what is missing and how to fix it. The command's full path is in the text you copied.
+
+## Other programs
+
+**Add program** takes any `.exe` except command shells and script hosts. A program with a command line can be run by
+the agent (`app run`), with your approval. Some of them can run scripts (Houdini's `hython`, Nuke, Unreal): allowing that
+means allowing whatever the script does.
+
+## Blender in the background
+
+Settings > **Background Blender** starts a second Blender without a window. The agent uses it with `--blender worker`,
+so long renders and experiments don't touch your open scene.
+
+## An agent on another computer
+
+An agent on this PC needs nothing more. For one elsewhere, a small broker passes encrypted messages. It runs in
+your own Cloudflare account (the free plan was enough for one PC; check the current limits).
+
+With [Node.js](https://nodejs.org) installed, inside the `cloudflare` folder:
+
+```
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put AUTH_TOKEN
+```
+
+1. `deploy` prints an address. Put it in Settings > **Cloud broker**.
+2. For `AUTH_TOKEN` paste the value of `relay_auth` from `%APPDATA%\Studiohand\config.json`.
+3. **Connect an agent** then shows a second text for other computers. It contains your keys: treat it like a password.
+
+## Several PCs
+
+Run Studiohand on each, with a different PC name, the same `relay_auth` and `e2e_key`, and the same broker. Set
+`"primary": false` in the settings file on all but one. Commands go to the primary PC, or to `--pc NAME`.
+`Studiohand.exe --headless` runs without a window; whatever would ask a person is refused there, unless you
+switched asking off for that level. Background scripts ask always, so allow each one once in the window.
+
+## Build the .exe
+
+```
+pip install -r requirements.txt -r requirements-build.txt
+python scripts/build_exe.py
+```
+
+The setup file, a portable zip and their checksums land in `dist`.
+
+## Problems
+
+| | |
+|---|---|
+| Blender "Not open", but it is | Edit > Preferences > Add-ons: tick Studiohand. Then look at the port (9890) there |
+| "port 9870 is in use" | another program has it: change `local_port` in the settings file |
+| ComfyUI "Not open", but it is | it uses another port: change the address in Settings |
+| "nobody answered the approval request" | requests wait 110 seconds; ask the agent to try again |
+| Git Bash changes paths like `@/renders` | `export MSYS_NO_PATHCONV=1`, or use PowerShell |
+| Sound export fails in the background Blender | Blender 5.2 without a window exports sound once per start: use the open Blender, or restart the background one |

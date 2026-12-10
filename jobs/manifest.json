@@ -1,0 +1,7 @@
+{
+ "encode_mp4": {
+  "sha256": "5549c0b3e0ba6eb930cb5988f9ce673193cb04903987afd1e29890a3041048f1",
+  "desc": "encode a frame sequence in the project folder to H.264 mp4 with ffmpeg; refuses if any frame is missing; --frames PATTERN --start N --end M --out FILE [--fps --crf]",
+  "timeout": 1800
+ }
+}

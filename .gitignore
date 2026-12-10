@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+# local settings hold private keys: never commit them
+config.json
+connection.json
+*.local.json
+.env
+.wrangler/
+node_modules/

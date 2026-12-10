@@ -1,0 +1,3889 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Studiohand</title>
+
+<style>
+:root {
+    color-scheme: light;
+    --bg: #f6f5f0;
+    --surface: #fffefa;
+    --soft: #eeefea;
+    --ink: #203331;
+    --muted: #5d6b66;
+    --line: #d5dcd5;
+    --teal: #0f3d3e;
+    --teal-hover: #195354;
+    --accent: #0f3d3e;
+    --on-teal: #ffffff;
+    --brass: #b08d57;
+    --attention: #795a2c;
+    --attention-bg: #f5eee1;
+    --good: #37694d;
+    --bad: #a03932;
+    --focus: #176e73;
+    --shadow: 0 18px 60px #142e2820;
+    --overlay: #102b2959;
+    --mono: Consolas, "Cascadia Mono", monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --bg: #151e1c;
+        --surface: #1d2926;
+        --soft: #24322e;
+        --ink: #e5ece5;
+        --muted: #a8b8af;
+        --line: #394943;
+        --teal: #0f3d3e;
+        --teal-hover: #195354;
+        --accent: #a1cebf;
+        --on-teal: #ffffff;
+        --brass: #b08d57;
+        --attention: #dfbf86;
+        --attention-bg: #30291e;
+        --good: #9ac6a9;
+        --bad: #f0a59b;
+        --focus: #8bd6ce;
+        --shadow: 0 18px 60px #00000050;
+        --overlay: #00000099;
+    }
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    min-width: 320px;
+    scrollbar-gutter: stable;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    font-size: 13px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+}
+
+button, input, select {
+    font: inherit;
+}
+
+button, select, summary, input[type="checkbox"] {
+    cursor: pointer;
+}
+
+button, input, select {
+    min-height: 34px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    color: var(--ink);
+    background: var(--surface);
+}
+
+button {
+    padding: 6px 12px;
+    font-weight: 550;
+    white-space: nowrap;
+    transition: background 120ms ease, border-color 120ms ease;
+}
+
+button:hover:not(:disabled) {
+    background: var(--soft);
+    border-color: var(--muted);
+}
+
+button:disabled {
+    opacity: .55;
+    cursor: default;
+}
+
+button.primary {
+    color: var(--on-teal);
+    background: var(--teal);
+    border-color: var(--teal);
+}
+
+button.primary:hover:not(:disabled) {
+    background: var(--teal-hover);
+    border-color: var(--teal-hover);
+}
+
+button.quiet {
+    background: transparent;
+    border-color: transparent;
+    color: var(--muted);
+    padding-inline: 8px;
+}
+
+button.danger {
+    color: var(--bad);
+}
+
+button.attention {
+    color: var(--attention);
+    border-color: var(--brass);
+    background: var(--attention-bg);
+}
+
+input:not([type="checkbox"]), select {
+    padding: 7px 10px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+input[type="checkbox"] {
+    min-height: auto;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    accent-color: var(--teal-hover);
+}
+
+:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+h1, h2, h3, p, pre {
+    margin: 0;
+}
+
+h2 {
+    font-size: 15px;
+    line-height: 1.4;
+    font-weight: 650;
+    letter-spacing: -.15px;
+}
+
+h3 {
+    font-size: 13px;
+    font-weight: 650;
+}
+
+small, .small {
+    font-size: 12px;
+}
+
+.muted {
+    color: var(--muted);
+}
+
+.mono {
+    font-family: var(--mono);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.wrap {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.error {
+    color: var(--bad);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.error:not(:empty) {
+    margin-top: 6px;
+}
+
+.notice {
+    color: var(--attention);
+    font-size: 12px;
+}
+
+.empty {
+    color: var(--muted);
+    padding: 16px 0;
+}
+
+.stack {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+}
+
+.row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.grow {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+}
+
+.status {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 7px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 550;
+    white-space: nowrap;
+}
+
+.status::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    flex: 0 0 7px;
+    border-radius: 50%;
+    background: currentColor;
+    transform: translateY(-1px);
+}
+
+.status[data-tone="good"] {
+    color: var(--good);
+}
+
+.status[data-tone="attention"] {
+    color: var(--attention);
+}
+
+.status[data-tone="bad"] {
+    color: var(--bad);
+}
+
+/* The window */
+
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+}
+
+.topbar-inner {
+    max-width: 1180px;
+    min-height: 74px;
+    margin: auto;
+    padding: 15px 28px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    flex-shrink: 0;
+}
+
+.brand-mark {
+    width: 27px;
+    height: 27px;
+    color: var(--accent);
+}
+
+.brand h1 {
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -1px;
+    color: var(--accent);
+}
+
+.signature {
+    width: 1px;
+    height: 30px;
+    background: var(--muted);
+    opacity: .65;
+    transform: rotate(12deg);
+    flex-shrink: 0;
+    margin-inline: 1px;
+}
+
+#overall-status {
+    font-size: 13px;
+    white-space: normal;
+}
+
+.topbar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+}
+
+.topbar-error {
+    max-width: 1180px;
+    margin: auto;
+    padding: 0 28px 8px;
+    text-align: right;
+}
+
+main {
+    max-width: 1180px;
+    margin: auto;
+    padding: 24px 28px 32px;
+}
+
+#connection-warning {
+    padding: 11px 14px;
+    margin-bottom: 20px;
+    border: 1px solid var(--line);
+    border-left: 2px solid var(--brass);
+    background: var(--attention-bg);
+    color: var(--attention);
+}
+
+#demo-notice {
+    color: var(--muted);
+    font-size: 12px;
+    margin-bottom: 16px;
+}
+
+.dashboard {
+    display: grid;
+    grid-template-columns: minmax(0, .82fr) minmax(0, 1.45fr);
+    gap: 34px;
+    align-items: start;
+}
+
+.column {
+    min-width: 0;
+    display: grid;
+    gap: 28px;
+}
+
+.section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 36px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid var(--line);
+}
+
+.section-header button {
+    min-height: 30px;
+}
+
+.section-heading {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.count {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+
+.item {
+    padding: 13px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.item:last-child {
+    border-bottom: 0;
+}
+
+.item-title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.connection-item {
+    display: grid;
+    gap: 5px;
+    padding: 15px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.connection-item:last-child {
+    border-bottom: 0;
+}
+
+.connection-item .status {
+    margin-left: auto;
+}
+
+.program-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+}
+
+.program-icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    color: var(--accent);
+    flex-shrink: 0;
+}
+
+.program-icon svg {
+    width: 17px;
+    height: 17px;
+}
+
+.program-actions {
+    margin-left: auto;
+    flex-wrap: nowrap;
+}
+
+.program-side {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.program-actions button {
+    min-height: 28px;
+    padding-block: 3px;
+    font-size: 12px;
+}
+
+.folder-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 124px auto;
+    gap: 9px;
+    align-items: center;
+}
+
+.folder-main select {
+    width: 100%;
+    font-size: 12px;
+}
+
+.folder-path {
+    font-size: 12px;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+}
+
+.confirmation {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-left: 2px solid var(--brass);
+    background: var(--attention-bg);
+}
+
+.confirmation p {
+    margin-bottom: 8px;
+    color: var(--attention);
+}
+
+/* Requests */
+
+#requests-section {
+    margin-bottom: 28px;
+    border: 1px solid var(--brass);
+    border-left-width: 3px;
+    border-radius: 4px;
+    background: var(--attention-bg);
+}
+
+.requests-header {
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--attention);
+}
+
+.request {
+    padding: 15px 18px;
+    border-top: 1px solid var(--line);
+}
+
+.request-summary {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.request-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 14px;
+    margin-top: 5px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.request details {
+    margin: 10px 0;
+}
+
+.request details summary {
+    width: fit-content;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+pre.detail {
+    margin-top: 9px;
+    padding: 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    font: 12px/1.65 var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-height: 240px;
+    overflow: auto;
+}
+
+.request .actions {
+    justify-content: flex-end;
+    margin-top: 14px;
+}
+
+/* Activity */
+
+#activity-section {
+    margin-top: 30px;
+}
+
+.activity-list {
+    max-height: 280px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+}
+
+.activity-row {
+    display: grid;
+    grid-template-columns: 72px minmax(90px, .8fr) minmax(0, 2.2fr) 91px;
+    gap: 12px;
+    align-items: start;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.activity-row:last-child {
+    border-bottom: 0;
+}
+
+.activity-row time {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+}
+
+.activity-project {
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.activity-row .status {
+    justify-self: end;
+    padding-right: 3px;
+}
+
+.activity-message {
+    overflow-wrap: anywhere;
+}
+
+/* Settings */
+
+.settings {
+    margin-top: 26px;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+}
+
+.settings > summary {
+    padding: 15px 0;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.settings-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 28px;
+    row-gap: 17px;
+    padding: 4px 0 24px;
+}
+
+.field {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+}
+
+.field > label,
+.field-label {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.field.wide {
+    grid-column: 1 / -1;
+}
+
+.field .row input:not([type="checkbox"]) {
+    flex: 1;
+    width: 0;
+}
+
+.check-label {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 28px;
+    cursor: pointer;
+}
+
+fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+}
+
+legend {
+    padding: 0;
+    margin-bottom: 5px;
+}
+
+#workspace-value {
+    display: block;
+    width: 100%;
+    font-family: var(--mono);
+    font-size: 12px;
+}
+
+.footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 18px;
+    color: var(--muted);
+    font-size: 11px;
+}
+
+/* Panels */
+
+dialog {
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    box-shadow: var(--shadow);
+    width: min(600px, calc(100vw - 48px));
+    max-height: calc(100vh - 48px);
+    padding: 0;
+    overflow: auto;
+}
+
+dialog::backdrop {
+    background: var(--overlay);
+}
+
+.dialog-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 22px 24px 17px;
+    border-bottom: 1px solid var(--line);
+}
+
+.dialog-header h2 {
+    font-size: 19px;
+    font-weight: 650;
+    letter-spacing: -.5px;
+}
+
+.dialog-body {
+    padding: 20px 24px 24px;
+    display: grid;
+    gap: 18px;
+}
+
+.dialog-footer {
+    padding: 15px 24px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.connection-block {
+    display: grid;
+    gap: 6px;
+}
+
+.connection-block pre {
+    user-select: all;
+}
+
+.private-warning {
+    padding: 12px 14px;
+    border-left: 2px solid var(--brass);
+    background: var(--attention-bg);
+    color: var(--attention);
+    font-size: 12px;
+}
+
+#welcome-dialog {
+    width: min(570px, calc(100vw - 48px));
+}
+
+.welcome-brand {
+    font-weight: 650;
+    color: var(--accent);
+    font-size: 12px;
+}
+
+.welcome-heading {
+    font-size: 26px;
+    line-height: 1.25;
+    font-weight: 600;
+    letter-spacing: -.65px;
+}
+
+.welcome-content {
+    display: grid;
+    gap: 16px;
+}
+
+.setup-button {
+    justify-self: start;
+    min-width: 168px;
+    min-height: 46px;
+    font-size: 15px;
+}
+
+.setup-steps {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.setup-steps li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 14px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.setup-steps .note {
+    grid-column: 1 / -1;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 850px) {
+    .topbar-inner {
+        padding-inline: 20px;
+        gap: 12px;
+    }
+
+    main {
+        padding-inline: 20px;
+    }
+
+    .dashboard {
+        gap: 24px;
+        grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr);
+    }
+
+    .folder-main {
+        grid-template-columns: minmax(0, 1fr) 115px;
+    }
+
+    .folder-remove {
+        grid-column: 2;
+        justify-self: end;
+    }
+
+    .brand h1 {
+        font-size: 20px;
+    }
+
+    .brand-mark {
+        width: 23px;
+        height: 23px;
+    }
+
+    .topbar-actions button {
+        padding-inline: 9px;
+    }
+}
+
+@media (max-width: 650px) {
+    .topbar-inner {
+        flex-wrap: wrap;
+    }
+
+    .topbar-actions {
+        flex: 0 0 100%;
+        margin: 0;
+    }
+
+    .dashboard,
+    .settings-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .activity-row {
+        grid-template-columns: 60px minmax(0, 1fr) auto;
+    }
+
+    .activity-project {
+        grid-column: 2;
+    }
+
+    .activity-message {
+        grid-column: 2;
+    }
+
+    .activity-row .status {
+        grid-column: 3;
+        grid-row: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0s !important;
+        transition-duration: 0s !important;
+        scroll-behavior: auto !important;
+    }
+}
+</style>
+</head>
+
+<body>
+
+<header class="topbar">
+    <div class="topbar-inner">
+        <div class="brand">
+            <svg class="brand-mark" viewBox="0 0 28 28"
+                 fill="none" stroke="currentColor" stroke-width="1.5"
+                 aria-hidden="true">
+                <path d="M4 8 14 2.5 24 8v12L14 25.5 4 20Z"/>
+                <path d="m4 8 10 6 10-6M14 14v11.5M9 5.2l10 6v5.9"/>
+            </svg>
+            <h1>Studiohand</h1>
+        </div>
+
+        <span class="signature" aria-hidden="true"></span>
+
+        <span id="overall-status" class="status"
+              role="status">Starting</span>
+
+        <div class="topbar-actions">
+            <button id="connect-button" class="primary" disabled>
+                Connect an agent
+            </button>
+            <button id="pause-button" disabled>Pause agent</button>
+        </div>
+    </div>
+
+    <div id="topbar-error" class="error topbar-error"
+         role="alert" hidden></div>
+</header>
+
+<main id="main">
+    <div id="connection-warning" role="status" hidden></div>
+
+    <p id="demo-notice" hidden>
+        Preview mode. Changes are simulated on this page.
+    </p>
+
+    <section id="requests-section" aria-labelledby="requests-heading" hidden>
+        <header class="requests-header">
+            <h2 id="requests-heading">Waiting for your approval</h2>
+            <span id="request-count" class="small"></span>
+        </header>
+        <div id="requests-list"></div>
+    </section>
+
+    <div class="dashboard">
+        <div class="column">
+            <section aria-labelledby="connection-heading">
+                <header class="section-header">
+                    <h2 id="connection-heading">Connection</h2>
+                </header>
+
+                <div class="connection-item">
+                    <div class="row">
+                        <h3>On this PC</h3>
+                        <span id="local-status" class="status">Checking</span>
+                    </div>
+                    <p id="local-address" class="muted mono"></p>
+                </div>
+
+                <div class="connection-item">
+                    <div class="row">
+                        <h3>Cloud broker</h3>
+                        <span id="broker-status" class="status">Checking</span>
+                    </div>
+                    <p id="broker-address" class="muted mono"></p>
+                    <p id="broker-latency" class="muted small"></p>
+                    <p id="broker-error" class="error" role="status"></p>
+                    <button id="configure-broker"
+                            class="quiet"
+                            style="justify-self:start">
+                        Connection settings
+                    </button>
+                </div>
+            </section>
+
+            <section aria-labelledby="pcs-heading">
+                <header class="section-header">
+                    <div class="section-heading">
+                        <h2 id="pcs-heading">PCs</h2>
+                        <span id="pcs-count" class="count"></span>
+                    </div>
+                </header>
+                <div id="pcs-list"></div>
+            </section>
+        </div>
+
+        <div class="column">
+            <section aria-labelledby="programs-heading">
+                <header class="section-header">
+                    <div class="section-heading">
+                        <h2 id="programs-heading">Programs</h2>
+                        <span id="programs-count" class="count"></span>
+                    </div>
+                    <button id="add-program-button" disabled>Add program</button>
+                </header>
+                <div id="programs-list"></div>
+                <p id="add-program-error" class="error" role="alert"></p>
+            </section>
+
+            <section aria-labelledby="folders-heading">
+                <header class="section-header">
+                    <div class="section-heading">
+                        <h2 id="folders-heading">Drives and folders</h2>
+                        <span id="folders-count" class="count"></span>
+                    </div>
+                    <button id="add-folder-button" disabled>Add folder</button>
+                </header>
+
+                <div id="folders-list"></div>
+                <p id="add-folder-error" class="error" role="alert"></p>
+                <p class="muted small" style="margin-top:10px">
+                    The agent can use only what you switch on here.
+                </p>
+            </section>
+        </div>
+    </div>
+
+    <section id="activity-section" aria-labelledby="activity-heading">
+        <header class="section-header">
+            <h2 id="activity-heading">Recent activity</h2>
+            <button id="undo-button" disabled>Undo latest change</button>
+        </header>
+        <p id="undo-error" class="error" role="alert"></p>
+        <div id="activity-list" class="activity-list"></div>
+    </section>
+
+    <details id="settings-panel" class="settings">
+        <summary>Settings</summary>
+
+        <div class="settings-body">
+            <div class="field">
+                <label for="pc-name">PC name</label>
+                <div class="row">
+                    <input id="pc-name" type="text" maxlength="32"
+                           autocomplete="off" spellcheck="false">
+                    <button id="save-pc-name">Save</button>
+                </div>
+                <p id="pc-name-error" class="error" role="alert"></p>
+            </div>
+
+            <div class="field">
+                <label for="workspace-value">Workspace folder</label>
+                <div class="row">
+                    <input id="workspace-value" type="text" readonly>
+                    <button id="choose-workspace">Choose</button>
+                </div>
+                <p id="workspace-error" class="error" role="alert"></p>
+            </div>
+
+            <fieldset class="field">
+                <legend class="field-label">Ask before</legend>
+                <label class="check-label">
+                    <input id="ask-scene" type="checkbox">
+                    Scene changes
+                </label>
+                <label class="check-label">
+                    <input id="ask-files" type="checkbox">
+                    Files and programs
+                </label>
+                <p id="ask-error" class="error" role="alert"></p>
+            </fieldset>
+
+            <fieldset class="field">
+                <legend class="field-label">Background Blender</legend>
+                <label class="check-label">
+                    <input id="worker-enabled" type="checkbox">
+                    Run Blender in the background
+                </label>
+                <p class="muted small">
+                    Work without opening a Blender window.
+                </p>
+                <p id="worker-error" class="error" role="alert"></p>
+            </fieldset>
+
+            <div class="field wide">
+                <label for="broker-url">Broker address</label>
+                <div class="row">
+                    <input id="broker-url" type="text"
+                           inputmode="url" autocomplete="off"
+                           spellcheck="false" placeholder="https://">
+                    <button id="save-broker-url">Save</button>
+                </div>
+                <p class="muted small">
+                    Leave empty to allow connections on this PC only.
+                </p>
+                <p id="broker-setting-error" class="error" role="alert"></p>
+            </div>
+
+            <div class="field">
+                <label for="comfy-url">ComfyUI address</label>
+                <div class="row">
+                    <input id="comfy-url" type="text" inputmode="url"
+                           autocomplete="off" spellcheck="false">
+                    <button id="save-comfy-url">Save</button>
+                </div>
+                <p id="comfy-url-error" class="error" role="alert"></p>
+            </div>
+
+            <div class="field">
+                <span class="field-label">Connection keys</span>
+                <div class="row">
+                    <button id="new-keys">Make new keys</button>
+                    <button id="new-keys-cancel" class="quiet" hidden>Cancel</button>
+                </div>
+                <p id="new-keys-note" class="muted small">
+                    Agents on other computers lose access until you give them
+                    the new connection text.
+                </p>
+                <p id="new-keys-error" class="error" role="alert"></p>
+            </div>
+        </div>
+    </details>
+
+    <footer class="footer">
+        <span id="version"></span>
+        <span id="refresh-status" role="status">Checking connection</span>
+    </footer>
+</main>
+
+<!-- Connection panel -->
+
+<dialog id="connect-dialog" aria-labelledby="connect-title">
+    <header class="dialog-header">
+        <div class="stack">
+            <h2 id="connect-title">Connect an agent</h2>
+            <p class="muted">Copy this text and paste it to your AI agent.</p>
+        </div>
+        <button id="close-connect" class="quiet">Close</button>
+    </header>
+    <div class="dialog-body">
+        <div id="connection-texts" class="stack" style="gap:18px"></div>
+    </div>
+</dialog>
+
+<!-- Add folder -->
+
+<dialog id="folder-dialog" aria-labelledby="folder-dialog-title">
+    <header class="dialog-header">
+        <h2 id="folder-dialog-title">Add a folder</h2>
+        <button id="close-folder-dialog" class="quiet">Close</button>
+    </header>
+    <form id="folder-form">
+        <div class="dialog-body">
+            <div class="field">
+                <span class="field-label">Selected folder</span>
+                <p id="new-folder-path" class="mono"></p>
+            </div>
+
+            <div class="field">
+                <label for="new-folder-access">Agent access</label>
+                <select id="new-folder-access">
+                    <option value="off">Off</option>
+                    <option value="read">Read only</option>
+                    <option value="edit">Read and edit</option>
+                </select>
+                <p class="muted small">
+                    Access includes files and subfolders inside this folder.
+                </p>
+                <p id="folder-dialog-error" class="error" role="alert"></p>
+            </div>
+        </div>
+        <footer class="dialog-footer">
+            <button type="button" id="cancel-folder">Cancel</button>
+            <button type="submit" id="confirm-folder" class="primary">
+                Add folder
+            </button>
+        </footer>
+    </form>
+</dialog>
+
+<!-- Add program -->
+
+<dialog id="program-dialog" aria-labelledby="program-dialog-title">
+    <header class="dialog-header">
+        <h2 id="program-dialog-title">Add a program</h2>
+        <button id="close-program-dialog" class="quiet">Close</button>
+    </header>
+    <form id="program-form">
+        <div class="dialog-body">
+            <div class="field">
+                <span class="field-label">Program file</span>
+                <p id="new-program-path" class="mono"></p>
+            </div>
+
+            <div class="field">
+                <label for="new-program-name">Program name</label>
+                <input id="new-program-name" type="text"
+                       maxlength="24" required
+                       pattern="[a-z][a-z0-9_-]{0,23}"
+                       autocomplete="off" spellcheck="false">
+                <p class="muted small">
+                    Use lowercase letters, numbers, hyphens or underscores.
+                    Start with a letter.
+                </p>
+                <p id="program-dialog-error" class="error" role="alert"></p>
+            </div>
+        </div>
+        <footer class="dialog-footer">
+            <button id="cancel-program" type="button">Cancel</button>
+            <button id="confirm-program" type="submit" class="primary">
+                Add program
+            </button>
+        </footer>
+    </form>
+</dialog>
+
+<!-- Welcome -->
+
+<dialog id="welcome-dialog" aria-labelledby="welcome-title">
+    <div class="dialog-body">
+        <section id="welcome-start" class="welcome-content">
+            <span class="welcome-brand">Studiohand</span>
+            <h2 id="welcome-title" class="welcome-heading">
+                Let your AI agent work in your programs.
+            </h2>
+            <p class="muted">
+                One click finds the production programs on this PC and connects
+                them. You decide what the agent may do, and you can pause it at
+                any time.
+            </p>
+            <button id="welcome-setup" class="primary setup-button">Set up</button>
+            <p class="muted small">
+                Projects are kept in <span id="welcome-workspace" class="mono"></span>
+                <button id="welcome-choose-workspace" class="quiet">Choose another folder</button>
+            </p>
+            <p id="welcome-workspace-error" class="error" role="alert"></p>
+        </section>
+
+        <section id="welcome-progress" class="welcome-content" hidden>
+            <span class="welcome-brand">Studiohand</span>
+            <h2 id="welcome-progress-title" class="welcome-heading" role="status">Setting up</h2>
+            <ul id="welcome-steps" class="setup-steps"></ul>
+            <button id="welcome-retry" class="setup-button" hidden>Try again</button>
+            <div id="welcome-connect" class="stack" style="gap:14px" hidden>
+                <p>Last step: copy this and paste it to your AI agent.</p>
+                <div id="welcome-connection-texts" class="stack" style="gap:18px"></div>
+            </div>
+        </section>
+
+        <p id="welcome-error" class="error" role="alert"></p>
+    </div>
+
+    <footer class="dialog-footer">
+        <div class="grow"></div>
+        <button id="welcome-later" class="quiet">Skip for now</button>
+        <button id="welcome-finish" class="primary" hidden>Finish</button>
+    </footer>
+</dialog>
+
+<script>
+"use strict";
+
+(() => {
+    const $ = id => document.getElementById(id);
+
+    let api = null;
+    let snapshot = null;
+    let polling = false;
+    let stale = true;
+    let mutationCount = 0;
+    let mutationVersion = 0;
+    let setupShown = "";
+    let welcomeFinished = false;
+    let selectedFolder = null;
+    let selectedProgram = null;
+
+    const dirtyFields = new Set();
+    const pendingActions = new Set();
+
+    const ACCESS = [
+        ["off", "Off"],
+        ["read", "Read only"],
+        ["edit", "Read and edit"]
+    ];
+
+    const PROGRAM_STATES = {
+        listening: ["Listening", "good"],
+        busy: ["Working", "good"],
+        ready: ["Ready", "good"],
+        offline: ["Not open", "neutral"],
+        off: ["Off", "neutral"],
+        setup: ["Setup needed", "attention"]
+    };
+
+    const BROKER_STATES = {
+        off: ["Not configured", "neutral"],
+        connecting: ["Connecting", "attention"],
+        online: ["Connected", "good"],
+        error: ["Connection failed", "bad"]
+    };
+
+    function el(tag, className, value) {
+        const node = document.createElement(tag);
+
+        if (className) {
+            node.className = className;
+        }
+
+        if (value !== undefined && value !== null) {
+            node.textContent = String(value);
+        }
+
+        return node;
+    }
+
+    function text(node, value) {
+        const next = value == null ? "" : String(value);
+
+        if (node.textContent !== next) {
+            node.textContent = next;
+        }
+    }
+
+    function status(node, label, tone = "neutral") {
+        text(node, label);
+
+        if (node.dataset.tone !== tone) {
+            node.dataset.tone = tone;
+        }
+    }
+
+    function errorNode() {
+        const node = el("p", "error");
+        node.setAttribute("role", "alert");
+        return node;
+    }
+
+    function showError(node, value = "") {
+        text(node, value);
+
+        if (node === $("topbar-error")) {
+            node.hidden = !value;
+        }
+    }
+
+    function button(label, handler, className = "") {
+        const node = el("button", className, label);
+        node.type = "button";
+        node.addEventListener("click", () => handler(node));
+        return node;
+    }
+
+    function makeAccessSelect() {
+        const select = el("select");
+
+        for (const [value, label] of ACCESS) {
+            const option = el("option", "", label);
+            option.value = value;
+            select.append(option);
+        }
+
+        return select;
+    }
+
+    function safeError(error) {
+        if (typeof error === "string") {
+            return error;
+        }
+
+        if (error && typeof error.message === "string") {
+            return error.message;
+        }
+
+        return "The action could not be completed.";
+    }
+
+    async function call(name, ...args) {
+        if (!api || typeof api[name] !== "function") {
+            throw new Error("This action is not available.");
+        }
+
+        const result = await api[name](...args);
+
+        if (!result || result.ok !== true) {
+            throw new Error(
+                result && typeof result.error === "string"
+                    ? result.error
+                    : "The action could not be completed."
+            );
+        }
+
+        return result;
+    }
+
+    function requireFreshState() {
+        if (stale || !snapshot) {
+            throw new Error(
+                "Studiohand is not responding. Try again when it reconnects."
+            );
+        }
+    }
+
+    /*
+     * All changes go through the Python API.
+     * A failed call never updates the displayed permissions as if it succeeded.
+     * The next successful snapshot is authoritative.
+     */
+    async function perform(control, error, name, args = [], options = {}) {
+        const key = options.key || control;
+
+        if (pendingActions.has(key)) {
+            return null;
+        }
+
+        showError(error);
+
+        if (stale && !options.allowStale) {
+            showError(
+                error,
+                "Studiohand is not responding. Try again when it reconnects."
+            );
+            return null;
+        }
+
+        pendingActions.add(key);
+
+        const wasDisabled = control.disabled;
+        control.disabled = true;
+        control.setAttribute("aria-busy", "true");
+
+        mutationCount += 1;
+        mutationVersion += 1;
+
+        try {
+            const result = await call(name, ...args);
+
+            if (options.success) {
+                await options.success(result);
+            }
+
+            return result;
+        } catch (err) {
+            showError(error, safeError(err));
+
+            if (options.failure) {
+                options.failure();
+            }
+
+            return null;
+        } finally {
+            mutationCount -= 1;
+            mutationVersion += 1;
+            pendingActions.delete(key);
+
+            control.disabled = wasDisabled;
+            control.removeAttribute("aria-busy");
+
+            void refresh();
+        }
+    }
+
+    /*
+     * Keyed DOM reconciliation.
+     *
+     * Existing rows, selects, details and buttons remain the same nodes.
+     * Text is changed only when its value changes. No polling render uses
+     * innerHTML or replaces the dashboard.
+     *
+     * If a focused row would be reordered, defer that reorder until focus
+     * moves away. A row that no longer exists is removed immediately.
+     */
+    function reconcile(container, items, keyOf, create, update, emptyMessage) {
+        const rows = container._rows || new Map();
+        container._rows = rows;
+
+        const wanted = new Set();
+        const ordered = [];
+
+        for (const item of items) {
+            const key = String(keyOf(item));
+
+            if (wanted.has(key)) {
+                continue;
+            }
+
+            wanted.add(key);
+
+            let row = rows.get(key);
+
+            if (!row) {
+                row = create(item);
+                rows.set(key, row);
+            }
+
+            row._item = item;
+            update(row, item);
+            ordered.push(row);
+        }
+
+        for (const [key, row] of rows) {
+            if (!wanted.has(key)) {
+                if (row.contains(document.activeElement)) {
+                    focusFallback(container);
+                }
+
+                row.remove();
+                rows.delete(key);
+            }
+        }
+
+        if (!container._empty) {
+            container._empty = el("p", "empty", emptyMessage || "");
+            container.append(container._empty);
+        }
+
+        container._empty.hidden = ordered.length !== 0;
+        text(container._empty, emptyMessage || "");
+
+        let cursor = container.firstElementChild;
+
+        for (const row of ordered) {
+            if (cursor === container._empty) {
+                cursor = cursor.nextElementSibling;
+            }
+
+            if (row === cursor) {
+                cursor = cursor.nextElementSibling;
+                continue;
+            }
+
+            if (row.contains(document.activeElement) &&
+                row.parentElement === container) {
+                continue;
+            }
+
+            container.insertBefore(row, cursor || container._empty);
+        }
+    }
+
+    function focusFallback(container) {
+        const section = container.closest("section");
+        const target = section &&
+            section.querySelector(".section-header button:not(:disabled)");
+
+        if (target) {
+            target.focus({preventScroll: true});
+        } else if (!$("pause-button").disabled) {
+            $("pause-button").focus({preventScroll: true});
+        }
+    }
+
+    function disableUnlessBusy(control, disabled) {
+        if (!pendingActions.has(control)) {
+            control.disabled = disabled;
+        }
+    }
+
+    /* Overall readiness */
+
+    function renderOverall(s) {
+        const node = $("overall-status");
+        const programs = s.programs || [];
+
+        if (stale) {
+            status(node, "Connection unavailable", "bad");
+        } else if (s.paused) {
+            status(node, "Agent paused", "attention");
+        } else if (!s.local.on) {
+            status(node, "Not ready", "bad");
+        } else if (s.approvals.length) {
+            status(node, "Approval needed", "attention");
+        } else if (s.first_run) {
+            status(node, "Setup needed", "attention");
+        } else if (s.broker.state === "error") {
+            status(node, "Connection needs attention", "bad");
+        } else if (s.broker.state === "connecting") {
+            status(node, "Connecting", "attention");
+        } else if (s.folders.some(
+            folder => folder.access !== "off" && !folder.exists
+        )) {
+            status(node, "Folder needs attention", "attention");
+        } else if (programs.some(program => program.state === "setup")) {
+            status(node, "Setup needed", "attention");
+        } else if (programs.some(program => program.state === "busy")) {
+            status(node, "Agent working", "good");
+        } else if (!programs.some(
+            program => ["listening", "ready"].includes(program.state)
+        )) {
+            status(node, "No programs ready", "attention");
+        } else if (!s.broker.url || s.broker.state === "off") {
+            status(node, "Ready on this PC", "good");
+        } else {
+            status(node, "Ready for the agent", "good");
+        }
+
+        text(
+            $("pause-button"),
+            s.paused ? "Resume agent" : "Pause agent"
+        );
+
+        disableUnlessBusy($("pause-button"), stale);
+        disableUnlessBusy($("connect-button"), stale);
+        disableUnlessBusy($("add-folder-button"), stale);
+        disableUnlessBusy($("add-program-button"), stale);
+    }
+
+    /* Connection */
+
+    function renderConnection(s) {
+        status(
+            $("local-status"),
+            s.local.on ? "Available" : "Unavailable",
+            s.local.on ? "good" : "bad"
+        );
+
+        text(
+            $("local-address"),
+            s.local.on
+                ? `127.0.0.1:${s.local.port}`
+                : "Local connection is not running."
+        );
+
+        const broker = s.broker;
+        const brokerState = BROKER_STATES[broker.state] ||
+            ["Unknown", "attention"];
+
+        status($("broker-status"), ...brokerState);
+
+        text(
+            $("broker-address"),
+            broker.url || "Local access only"
+        );
+
+        text(
+            $("broker-latency"),
+            broker.state === "online" && broker.latency_ms != null
+                ? `${broker.latency_ms} ms response time`
+                : ""
+        );
+
+        showError($("broker-error"), broker.error || "");
+    }
+
+    /* PCs */
+
+    function createPC() {
+        const row = el("div", "item");
+        const main = el("div", "row");
+        const identity = el("div", "grow stack");
+
+        row._name = el("p", "item-title");
+        row._role = el("p", "muted small");
+        row._status = el("span", "status");
+
+        identity.append(row._name, row._role);
+        main.append(identity, row._status);
+        row.append(main);
+
+        return row;
+    }
+
+    function updatePC(row, pc) {
+        text(row._name, pc.name);
+
+        const roles = [];
+
+        if (pc.this) {
+            roles.push("This PC");
+        }
+
+        if (pc.primary) {
+            roles.push("Primary PC");
+        }
+
+        text(
+            row._role,
+            roles.length ? roles.join(" · ") : "Other PC"
+        );
+
+        status(
+            row._status,
+            pc.online ? "Connected" : "Disconnected",
+            pc.online ? "good" : "neutral"
+        );
+    }
+
+    function renderPCs(s) {
+        const connected = s.pcs.filter(pc => pc.online).length;
+
+        text(
+            $("pcs-count"),
+            `${connected} of ${s.pcs.length} connected`
+        );
+
+        reconcile(
+            $("pcs-list"),
+            s.pcs,
+            pc => pc.name,
+            createPC,
+            updatePC,
+            "No PCs connected."
+        );
+    }
+
+    /* Inline removal confirmation */
+
+    function addRemovalConfirmation(row, label, method, argumentOf) {
+        const box = el("div", "confirmation");
+        box.hidden = true;
+
+        const question = el("p");
+        const actions = el("div", "actions");
+        const error = errorNode();
+
+        const cancel = button("Cancel", () => {
+            box.hidden = true;
+            row._remove.focus({preventScroll: true});
+            showError(error);
+        });
+
+        const confirm = button("Remove", async control => {
+            await perform(
+                control,
+                error,
+                method,
+                [argumentOf(row._item)],
+                {
+                    success: () => {
+                        box.hidden = true;
+                        row._removed = true;
+                        row._remove.disabled = true;
+                    }
+                }
+            );
+        }, "danger");
+
+        actions.append(cancel, confirm);
+        box.append(question, actions, error);
+        row.append(box);
+
+        row._confirmBox = box;
+        row._confirmQuestion = question;
+        row._confirmButton = confirm;
+
+        row._showRemoval = () => {
+            if (!box.hidden) {
+                cancel.focus({preventScroll: true});
+                return;
+            }
+
+            showError(error);
+            text(
+                question,
+                `Remove ${label(row._item)} from Studiohand? ` +
+                "This does not delete it from your PC."
+            );
+
+            box.hidden = false;
+            cancel.focus({preventScroll: true});
+        };
+    }
+
+    /* Programs */
+
+    function programIcon(kind) {
+        const box = el("span", "program-icon");
+        box.setAttribute("aria-hidden", "true");
+
+        const ns = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(ns, "svg");
+
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.5");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+
+        const paths = {
+            blender: [
+                "M4 12 12 3l8 5v10l-8 4-8-5Z",
+                "m4 12 8 4 8-8",
+                "M12 16v6"
+            ],
+            worker: [
+                "M5 5h14v14H5Z",
+                "M9 9h6v6H9Z",
+                "M9 2v3M15 2v3M9 19v3M15 19v3"
+            ],
+            comfy: [
+                "M3 4h7v6H3Z",
+                "M14 14h7v6h-7Z",
+                "M10 7h7v7M7 10v7h7"
+            ],
+            app: [
+                "M3 4h18v16H3Z",
+                "M3 9h18M6 6.5h.1M9 6.5h.1"
+            ]
+        };
+
+        for (const d of paths[kind] || paths.app) {
+            const path = document.createElementNS(ns, "path");
+            path.setAttribute("d", d);
+            svg.append(path);
+        }
+
+        box.append(svg);
+        return box;
+    }
+
+    function createProgram(program) {
+        const row = el("div", "item");
+        const main = el("div", "program-main");
+        const identity = el("div", "row");
+        identity.style.alignItems = "flex-start";
+
+        const description = el("div", "stack grow");
+
+        row._name = el("p", "item-title");
+        row._detail = el("p", "muted small wrap");
+        row._status = el("span", "status");
+        row._error = errorNode();
+        row._actions = el("div", "actions program-actions");
+
+        description.append(row._name, row._detail);
+        identity.append(programIcon(program.kind), description);
+        const side = el("div", "program-side");
+        side.append(row._actions, row._status);
+        main.append(identity, side);
+        row.append(main, row._error);
+
+        const commands = [
+            ["start", "Start", "start_program"],
+            ["stop", "Stop", "stop_program"],
+            ["install", "Install add-on", "install_addon"]
+        ];
+
+        row._commandButtons = new Map();
+
+        for (const [action, label, method] of commands) {
+            const control = button(label, async btn => {
+                const controls = [...row._commandButtons.values()];
+                const previous = controls.map(node => node.disabled);
+
+                controls.forEach(node => {
+                    if (node !== btn) {
+                        node.disabled = true;
+                    }
+                });
+
+                row._commandBusy = true;
+
+                try {
+                    await perform(
+                        btn,
+                        row._error,
+                        method,
+                        [row._item.id]
+                    );
+                } finally {
+                    row._commandBusy = false;
+
+                    controls.forEach((node, i) => {
+                        node.disabled = previous[i];
+                    });
+
+                    if (row._item) {
+                        updateProgram(row, row._item);
+                    }
+                }
+            });
+
+            row._commandButtons.set(action, control);
+            row._actions.append(control);
+        }
+
+        row._remove = button(
+            "Remove",
+            () => row._showRemoval(),
+            "quiet"
+        );
+
+        row._actions.append(row._remove);
+
+        addRemovalConfirmation(
+            row,
+            item => item.name,
+            "remove_program",
+            item => item.id
+        );
+
+        return row;
+    }
+
+    function updateProgram(row, program) {
+        text(row._name, program.name);
+        text(row._detail, program.detail || "");
+
+        row._detail.hidden = !program.detail;
+
+        status(
+            row._status,
+            ...(PROGRAM_STATES[program.state] || ["Unknown", "attention"])
+        );
+
+        const actions = new Set(program.actions || []);
+
+        for (const [action, control] of row._commandButtons) {
+            control.hidden = !actions.has(action);
+
+            if (!row._commandBusy) {
+                disableUnlessBusy(control, stale);
+            }
+        }
+
+        row._remove.hidden = program.kind !== "app";
+
+        disableUnlessBusy(
+            row._remove,
+            stale || !!row._removed || !!row._commandBusy
+        );
+
+        disableUnlessBusy(row._confirmButton, stale);
+
+        row._actions.hidden = !actions.size && row._remove.hidden;
+    }
+
+    function renderPrograms(s) {
+        const ready = s.programs.filter(
+            program =>
+                ["listening", "busy", "ready"].includes(program.state)
+        ).length;
+
+        text(
+            $("programs-count"),
+            `${ready} of ${s.programs.length} ready`
+        );
+
+        reconcile(
+            $("programs-list"),
+            s.programs,
+            program => program.id,
+            createProgram,
+            updateProgram,
+            "No programs configured."
+        );
+    }
+
+    /* Folders */
+
+    function createFolder() {
+        const row = el("div", "item");
+        const main = el("div", "folder-main");
+        const description = el("div", "stack");
+
+        row._label = el("p", "item-title");
+        row._path = el("p", "folder-path mono");
+        row._status = el("span", "status");
+        row._select = makeAccessSelect();
+        row._error = errorNode();
+
+        description.append(row._label, row._path, row._status);
+
+        row._remove = button(
+            "Remove",
+            () => row._showRemoval(),
+            "quiet folder-remove"
+        );
+
+        row._select.addEventListener("change", async () => {
+            const previous = row._item.access;
+            const next = row._select.value;
+
+            await perform(
+                row._select,
+                row._error,
+                "set_folder",
+                [row._item.path, next],
+                {
+                    success: () => {
+                        row._select.value = next;
+                    },
+                    failure: () => {
+                        row._select.value = previous;
+                    }
+                }
+            );
+        });
+
+        main.append(description, row._select, row._remove);
+        row.append(main, row._error);
+
+        addRemovalConfirmation(
+            row,
+            folder => folder.label || folder.path,
+            "remove_folder",
+            folder => folder.path
+        );
+
+        return row;
+    }
+
+    function updateFolder(row, folder) {
+        text(row._label, folder.label || "");
+        row._label.hidden = !folder.label;
+
+        text(row._path, folder.path);
+        row._path.hidden = !!folder.drive;
+
+        row._select.setAttribute(
+            "aria-label",
+            `Access for ${folder.label || folder.path}`
+        );
+
+        if (!folder.exists) {
+            status(row._status, "Folder missing", "attention");
+        } else if (folder.note) {
+            status(row._status, folder.note,
+                folder.access === "off" ? "neutral" : "good");
+        } else if (folder.access === "off") {
+            status(row._status, "Access off", "neutral");
+        } else if (folder.access === "read") {
+            status(row._status, "Read only", "good");
+        } else {
+            status(row._status, "Read and edit", "good");
+        }
+
+        /*
+         * Do not touch a focused native select. WebView2 may close
+         * its native menu even when setting the same value.
+         */
+        if (
+            document.activeElement !== row._select &&
+            !pendingActions.has(row._select) &&
+            row._select.value !== folder.access
+        ) {
+            row._select.value = folder.access;
+        }
+
+        disableUnlessBusy(
+            row._select,
+            stale || !!folder.fixed || !!row._removed
+        );
+
+        row._remove.hidden = !!folder.fixed || !!folder.drive;
+
+        disableUnlessBusy(
+            row._remove,
+            stale || !!row._removed
+        );
+
+        disableUnlessBusy(row._confirmButton, stale);
+
+        if (folder.fixed) {
+            row._confirmBox.hidden = true;
+        }
+    }
+
+    function renderFolders(s) {
+        const enabled = s.folders.filter(
+            folder => folder.exists && folder.access !== "off"
+        ).length;
+
+        text($("folders-count"), `${enabled} with access`);
+
+        reconcile(
+            $("folders-list"),
+            s.folders,
+            folder => folder.path,
+            createFolder,
+            updateFolder,
+            "No folders have been added."
+        );
+    }
+
+    /* Approvals */
+
+    function createRequest() {
+        const row = el("article", "request");
+
+        row._summary = el("p", "request-summary");
+
+        const meta = el("div", "request-meta");
+        row._project = el("span");
+        row._waiting = el("span");
+
+        const waiting = el("span", "status", "Waiting");
+        status(waiting, "Waiting", "attention");
+
+        meta.append(row._project, waiting, row._waiting);
+
+        row._details = el("details");
+        row._details.open = true;
+        const summary = el("summary", "", "What will run");
+        row._detail = el("pre", "detail");
+        row._details.append(summary, row._detail);
+
+        const actions = el("div", "actions");
+        row._error = errorNode();
+
+        row._buttons = [];
+
+        const choices = [
+            ["Deny", false, false, ""],
+            ["Allow", true, false, "primary"],
+            ["Allow for this session", true, true, "attention"]
+        ];
+
+        for (const [label, allow, remember, className] of choices) {
+            const control = button(label, async btn => {
+                if (row._deciding || row._decided) {
+                    return;
+                }
+
+                row._deciding = true;
+
+                for (const other of row._buttons) {
+                    if (other !== btn) {
+                        other.disabled = true;
+                    }
+                }
+
+                try {
+                    await perform(
+                        btn,
+                        row._error,
+                        "decide",
+                        [row._item.id, allow, remember],
+                        {
+                            success: () => {
+                                row._decided = true;
+                            }
+                        }
+                    );
+                } finally {
+                    row._deciding = false;
+
+                    for (const other of row._buttons) {
+                        other.disabled = stale || !!row._decided;
+                    }
+                }
+            }, className);
+
+            row._buttons.push(control);
+            actions.append(control);
+        }
+
+        row.append(
+            row._summary,
+            meta,
+            row._details,
+            actions,
+            row._error
+        );
+
+        return row;
+    }
+
+    function updateRequest(row, request) {
+        text(row._summary, request.summary || "Approval requested.");
+        text(row._project, `Project: ${request.project || "Not specified"}`);
+
+        const seconds = Math.max(
+            0,
+            Math.floor(Number(request.waiting_s) || 0)
+        );
+
+        text(row._waiting, `${seconds}s waiting`);
+        text(row._detail, request.detail || "No additional details.");
+        row._details.hidden = !request.detail;
+
+        if (!row._deciding) {
+            for (const control of row._buttons) {
+                disableUnlessBusy(control, stale || !!row._decided);
+            }
+        }
+    }
+
+    function renderRequests(s) {
+        const count = s.approvals.length;
+
+        reconcile(
+            $("requests-list"),
+            s.approvals,
+            request => request.id,
+            createRequest,
+            updateRequest,
+            ""
+        );
+
+        $("requests-section").hidden = count === 0;
+
+        text(
+            $("request-count"),
+            `${count} ${count === 1 ? "request" : "requests"}`
+        );
+    }
+
+    /* Activity */
+
+    function formatTime(value) {
+        const date = new Date(value);
+
+        if (Number.isNaN(date.getTime())) {
+            return String(value || "");
+        }
+
+        const now = new Date();
+
+        if (date.toDateString() === now.toDateString()) {
+            return date.toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false
+            });
+        }
+
+        return date.toLocaleDateString([], {
+            month: "short",
+            day: "numeric"
+        });
+    }
+
+    function createActivity() {
+        const row = el("div", "activity-row");
+
+        row._time = el("time");
+        row._project = el("p", "activity-project");
+
+        const message = el("div", "stack");
+
+        row._message = el("p", "activity-message");
+        row._error = el("p", "error");
+        row._status = el("span", "status");
+
+        message.append(row._message, row._error);
+
+        row.append(
+            row._time,
+            row._project,
+            message,
+            row._status
+        );
+
+        return row;
+    }
+
+    function updateActivity(row, activity) {
+        text(row._time, formatTime(activity.ts));
+
+        const date = new Date(activity.ts);
+
+        if (!Number.isNaN(date.getTime())) {
+            row._time.dateTime = date.toISOString();
+        } else {
+            row._time.removeAttribute("datetime");
+        }
+
+        row._time.title = String(activity.ts || "");
+
+        text(row._project, activity.project || "No project");
+        text(row._message, activity.why || "Agent action");
+        text(row._error, activity.error || "");
+
+        status(
+            row._status,
+            activity.status === "ok" ? "Completed" : "Failed",
+            activity.status === "ok" ? "good" : "bad"
+        );
+    }
+
+    function renderActivity(s) {
+        const list = $("activity-list");
+
+        const previousTop = list.scrollTop;
+        const wasAtTop = previousTop < 2;
+        const bounds = list.getBoundingClientRect();
+
+        let anchor = null;
+        let offset = 0;
+
+        if (!wasAtTop) {
+            for (const row of list.children) {
+                if (!row.hidden &&
+                    row.getBoundingClientRect().bottom > bounds.top) {
+                    anchor = row;
+                    offset = row.getBoundingClientRect().top - bounds.top;
+                    break;
+                }
+            }
+        }
+
+        const occurrences = new Map();
+
+        const activity = s.activity.map(item => {
+            const base = JSON.stringify([
+                item.ts,
+                item.project,
+                item.type,
+                item.why,
+                item.status,
+                item.error
+            ]);
+
+            const occurrence = occurrences.get(base) || 0;
+            occurrences.set(base, occurrence + 1);
+
+            return {
+                ...item,
+                _key: JSON.stringify([base, occurrence])
+            };
+        });
+
+        reconcile(
+            list,
+            activity,
+            item => item._key,
+            createActivity,
+            updateActivity,
+            "The agent has not done anything yet."
+        );
+
+        if (wasAtTop) {
+            list.scrollTop = 0;
+        } else if (anchor && anchor.isConnected) {
+            list.scrollTop +=
+                anchor.getBoundingClientRect().top -
+                list.getBoundingClientRect().top -
+                offset;
+        } else {
+            list.scrollTop = previousTop;
+        }
+
+        disableUnlessBusy(
+            $("undo-button"),
+            stale || !s.undo_project
+        );
+
+        $("undo-button").title = s.undo_project
+            ? `Undo the latest change in ${s.undo_project}`
+            : "No change is available to undo.";
+    }
+
+    /* Settings */
+
+    function syncInput(input, value) {
+        if (
+            document.activeElement !== input &&
+            !dirtyFields.has(input) &&
+            input.value !== String(value ?? "")
+        ) {
+            input.value = String(value ?? "");
+        }
+    }
+
+    function syncCheckbox(input, checked) {
+        if (!dirtyFields.has(input) && input.checked !== checked) {
+            input.checked = checked;
+        }
+    }
+
+    function renderSettings(s) {
+        const settings = s.settings;
+        const asks = settings.ask_tiers || [];
+
+        syncInput($("pc-name"), settings.gateway_name);
+        syncInput($("workspace-value"), settings.workspace);
+        syncInput($("broker-url"), s.broker.url || "");
+        syncInput($("comfy-url"), settings.comfy_url || "");
+
+        syncCheckbox($("ask-scene"), asks.includes("B"));
+        syncCheckbox($("ask-files"), asks.includes("C"));
+        syncCheckbox($("worker-enabled"), !!settings.worker);
+
+        text(
+            $("welcome-workspace"),
+            settings.workspace || "No workspace selected"
+        );
+
+        for (const id of [
+            "save-pc-name",
+            "choose-workspace",
+            "save-broker-url",
+            "save-comfy-url",
+            "new-keys",
+            "welcome-choose-workspace"
+        ]) {
+            disableUnlessBusy($(id), stale);
+        }
+
+        for (const id of ["ask-scene", "ask-files", "worker-enabled"]) {
+            const input = $(id);
+
+            if (!dirtyFields.has(input)) {
+                disableUnlessBusy(input, stale);
+            }
+        }
+    }
+
+    for (const id of ["pc-name", "broker-url", "comfy-url"]) {
+        const input = $(id);
+
+        input.addEventListener("input", () => {
+            dirtyFields.add(input);
+        });
+
+        input.addEventListener("keydown", event => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+
+                $(
+                    id === "pc-name"
+                        ? "save-pc-name"
+                        : "save-broker-url"
+                ).click();
+            }
+
+            if (event.key === "Escape") {
+                dirtyFields.delete(input);
+
+                if (snapshot) {
+                    input.value = id === "pc-name"
+                        ? snapshot.settings.gateway_name
+                        : snapshot.broker.url;
+                }
+            }
+        });
+    }
+
+    function saveTextSetting(control, input, error, key) {
+        const submitted = input.value.trim();
+
+        void perform(
+            control,
+            error,
+            "set_setting",
+            [key, submitted],
+            {
+                success: () => {
+                    if (input.value.trim() === submitted) {
+                        dirtyFields.delete(input);
+                    }
+                }
+            }
+        );
+    }
+
+    $("save-pc-name").addEventListener("click", () => {
+        saveTextSetting(
+            $("save-pc-name"),
+            $("pc-name"),
+            $("pc-name-error"),
+            "gateway_name"
+        );
+    });
+
+    $("save-broker-url").addEventListener("click", () => {
+        saveTextSetting(
+            $("save-broker-url"),
+            $("broker-url"),
+            $("broker-setting-error"),
+            "broker_url"
+        );
+    });
+
+    $("save-comfy-url").addEventListener("click", () => {
+        saveTextSetting(
+            $("save-comfy-url"),
+            $("comfy-url"),
+            $("comfy-url-error"),
+            "comfy_url"
+        );
+    });
+
+    function askNewKeys(on) {
+        text($("new-keys"), on ? "Replace the keys now" : "Make new keys");
+        $("new-keys-cancel").hidden = !on;
+    }
+
+    $("new-keys-cancel").addEventListener("click", () => askNewKeys(false));
+    $("new-keys").addEventListener("click", () => {
+        if ($("new-keys-cancel").hidden) {
+            askNewKeys(true);
+            return;
+        }
+
+        void perform($("new-keys"), $("new-keys-error"), "new_keys", [], {
+            success: () => {
+                askNewKeys(false);
+                text($("new-keys-note"),
+                    "Done. Use Connect an agent to copy the new text.");
+            }
+        });
+    });
+
+    async function chooseWorkspace(control, error) {
+        return perform(
+            control,
+            error,
+            "pick_folder",
+            [],
+            {
+                success: async result => {
+                    if (result.path == null) {
+                        return;
+                    }
+
+                    await call(
+                        "set_setting",
+                        "workspace",
+                        result.path
+                    );
+
+                    $("workspace-value").value = String(result.path);
+                    text($("welcome-workspace"), result.path);
+                }
+            }
+        );
+    }
+
+    $("choose-workspace").addEventListener("click", () => {
+        void chooseWorkspace(
+            $("choose-workspace"),
+            $("workspace-error")
+        );
+    });
+
+    $("welcome-choose-workspace").addEventListener("click", () => {
+        void chooseWorkspace(
+            $("welcome-choose-workspace"),
+            $("welcome-workspace-error")
+        );
+    });
+
+    async function saveAskSettings(control) {
+        const scene = $("ask-scene");
+        const files = $("ask-files");
+
+        const tiers = [];
+
+        if (scene.checked) {
+            tiers.push("B");
+        }
+
+        if (files.checked) {
+            tiers.push("C");
+        }
+
+        dirtyFields.add(scene);
+        dirtyFields.add(files);
+
+        const other = control === scene ? files : scene;
+        other.disabled = true;
+
+        try {
+            await perform(
+                control,
+                $("ask-error"),
+                "set_setting",
+                ["ask_tiers", tiers],
+                {
+                    failure: () => {
+                        const previous = snapshot.settings.ask_tiers || [];
+                        scene.checked = previous.includes("B");
+                        files.checked = previous.includes("C");
+                    }
+                }
+            );
+        } finally {
+            dirtyFields.delete(scene);
+            dirtyFields.delete(files);
+            other.disabled = stale;
+            void refresh();
+        }
+    }
+
+    $("ask-scene").addEventListener("change", () => {
+        void saveAskSettings($("ask-scene"));
+    });
+
+    $("ask-files").addEventListener("change", () => {
+        void saveAskSettings($("ask-files"));
+    });
+
+    $("worker-enabled").addEventListener("change", async () => {
+        const control = $("worker-enabled");
+        dirtyFields.add(control);
+
+        try {
+            await perform(
+                control,
+                $("worker-error"),
+                "set_setting",
+                ["worker", control.checked],
+                {
+                    failure: () => {
+                        control.checked = !!snapshot.settings.worker;
+                    }
+                }
+            );
+        } finally {
+            dirtyFields.delete(control);
+            void refresh();
+        }
+    });
+
+    $("configure-broker").addEventListener("click", () => {
+        $("settings-panel").open = true;
+
+        $("broker-url").scrollIntoView({
+            block: "center",
+            behavior: "instant"
+        });
+
+        $("broker-url").focus({preventScroll: true});
+    });
+
+    /* Top bar and undo */
+
+    $("pause-button").addEventListener("click", () => {
+        if (!snapshot) {
+            return;
+        }
+
+        void perform(
+            $("pause-button"),
+            $("topbar-error"),
+            "pause",
+            [!snapshot.paused],
+            {
+                allowStale: false
+            }
+        );
+    });
+
+    $("undo-button").addEventListener("click", () => {
+        if (!snapshot || !snapshot.undo_project) {
+            return;
+        }
+
+        void perform(
+            $("undo-button"),
+            $("undo-error"),
+            "undo",
+            [snapshot.undo_project]
+        );
+    });
+
+    /* Add folder and program */
+
+    $("add-folder-button").addEventListener("click", () => {
+        void perform(
+            $("add-folder-button"),
+            $("add-folder-error"),
+            "pick_folder",
+            [],
+            {
+                success: result => {
+                    if (result.path == null) {
+                        return;
+                    }
+
+                    selectedFolder = String(result.path);
+
+                    text($("new-folder-path"), selectedFolder);
+                    $("new-folder-access").value = "off";
+                    showError($("folder-dialog-error"));
+
+                    $("folder-dialog").showModal();
+                    $("new-folder-access").focus();
+                }
+            }
+        );
+    });
+
+    $("folder-form").addEventListener("submit", event => {
+        event.preventDefault();
+
+        if (!selectedFolder) {
+            return;
+        }
+
+        void perform(
+            $("confirm-folder"),
+            $("folder-dialog-error"),
+            "set_folder",
+            [selectedFolder, $("new-folder-access").value],
+            {
+                success: () => $("folder-dialog").close()
+            }
+        );
+    });
+
+    $("add-program-button").addEventListener("click", () => {
+        void perform(
+            $("add-program-button"),
+            $("add-program-error"),
+            "pick_program",
+            [],
+            {
+                success: result => {
+                    if (result.path == null) {
+                        return;
+                    }
+
+                    selectedProgram = String(result.path);
+
+                    text($("new-program-path"), selectedProgram);
+
+                    const parts = selectedProgram.split(/[\\/]/);
+                    const stem = (parts.pop() || "")
+                        .replace(/\.exe$/i, "")
+                        .toLowerCase()
+                        .replace(/[^a-z0-9_-]+/g, "-")
+                        .replace(/^[^a-z]+/, "")
+                        .slice(0, 24);
+
+                    $("new-program-name").value = stem;
+                    showError($("program-dialog-error"));
+
+                    $("program-dialog").showModal();
+                    $("new-program-name").focus();
+                    $("new-program-name").select();
+                }
+            }
+        );
+    });
+
+    $("program-form").addEventListener("submit", event => {
+        event.preventDefault();
+
+        if (!selectedProgram) {
+            return;
+        }
+
+        void perform(
+            $("confirm-program"),
+            $("program-dialog-error"),
+            "add_program",
+            [$("new-program-name").value.trim(), selectedProgram],
+            {
+                success: () => $("program-dialog").close()
+            }
+        );
+    });
+
+    function closeWhenIdle(dialog, control) {
+        if (!pendingActions.has(control)) {
+            dialog.close();
+        }
+    }
+
+    for (const id of ["close-folder-dialog", "cancel-folder"]) {
+        $(id).addEventListener("click", () => {
+            closeWhenIdle($("folder-dialog"), $("confirm-folder"));
+        });
+    }
+
+    for (const id of ["close-program-dialog", "cancel-program"]) {
+        $(id).addEventListener("click", () => {
+            closeWhenIdle($("program-dialog"), $("confirm-program"));
+        });
+    }
+
+    $("folder-dialog").addEventListener("cancel", event => {
+        if (pendingActions.has($("confirm-folder"))) {
+            event.preventDefault();
+        }
+    });
+
+    $("program-dialog").addEventListener("cancel", event => {
+        if (pendingActions.has($("confirm-program"))) {
+            event.preventDefault();
+        }
+    });
+
+    $("folder-dialog").addEventListener("close", () => {
+        selectedFolder = null;
+        text($("new-folder-path"), "");
+    });
+
+    $("program-dialog").addEventListener("close", () => {
+        selectedProgram = null;
+        text($("new-program-path"), "");
+        $("new-program-name").value = "";
+    });
+
+    /* Connection text */
+
+    async function copyText(value) {
+        if (navigator.clipboard &&
+            typeof navigator.clipboard.writeText === "function") {
+            try {
+                await navigator.clipboard.writeText(value);
+                return;
+            } catch (_) {
+                // WebView2 may not grant Clipboard API permission.
+            }
+        }
+
+        const active = document.activeElement;
+        const field = el("textarea");
+
+        field.value = value;
+        field.setAttribute("readonly", "");
+        field.style.position = "fixed";
+        field.style.left = "-9999px";
+        field.style.top = "0";
+
+        const modal = [...document.querySelectorAll("dialog[open]")]
+            .pop();
+
+        (modal || document.body).append(field);
+
+        let copied = false;
+
+        try {
+            field.focus({preventScroll: true});
+            field.select();
+            copied = document.execCommand("copy");
+        } finally {
+            field.value = "";
+            field.remove();
+
+            if (active instanceof HTMLElement && active.isConnected) {
+                active.focus({preventScroll: true});
+            }
+        }
+
+        if (!copied) {
+            throw new Error(
+                "Could not copy automatically. Select and copy the text manually."
+            );
+        }
+    }
+
+    function clearConnectionTexts(container) {
+        container._generation = (container._generation || 0) + 1;
+
+        for (const pre of container.querySelectorAll("pre")) {
+            text(pre, "");
+        }
+
+        container.replaceChildren();
+        container._brokerURL = null;
+    }
+
+    async function loadConnectionTexts(container) {
+        clearConnectionTexts(container);
+
+        const generation = container._generation;
+        const brokerURL = snapshot ? snapshot.broker.url : "";
+
+        container._brokerURL = brokerURL;
+
+        const modes = [
+            {
+                remote: false,
+                title: "Agent on this PC",
+                description: "For an agent running on the same computer."
+            }
+        ];
+
+        if (brokerURL) {
+            modes.push({
+                remote: true,
+                title: "Agent on another computer",
+                description: "For a connection through the cloud broker."
+            });
+        }
+
+        const tasks = [];
+
+        for (const mode of modes) {
+            const section = el("section", "connection-block");
+            const header = el("div", "row");
+
+            const title = el("h3", "grow", mode.title);
+            const code = el("pre", "detail mono", "Preparing connection text…");
+            code.tabIndex = 0;
+
+            const error = errorNode();
+            const feedback = el("p", "muted small");
+            feedback.setAttribute("role", "status");
+
+            const copy = button("Copy", async control => {
+                showError(error);
+                text(feedback, "");
+
+                control.disabled = true;
+
+                try {
+                    await copyText(code.textContent);
+
+                    if (container._generation === generation) {
+                        text(feedback, "Copied to clipboard.");
+                    }
+                } catch (err) {
+                    if (container._generation === generation) {
+                        showError(error, safeError(err));
+                    }
+                } finally {
+                    if (container._generation === generation) {
+                        control.disabled = false;
+                    }
+                }
+            });
+
+            copy.disabled = true;
+
+            const retry = button("Retry", () => {
+                void loadConnectionTexts(container);
+            });
+
+            retry.hidden = true;
+
+            header.append(title, copy);
+
+            section.append(
+                header,
+                el("p", "muted small", mode.description),
+                code,
+                feedback,
+                error,
+                retry
+            );
+
+            container.append(section);
+
+            tasks.push((async () => {
+                try {
+                    requireFreshState();
+
+                    const result = await call(
+                        "connect_text",
+                        mode.remote
+                    );
+
+                    if (container._generation !== generation) {
+                        return;
+                    }
+
+                    if (typeof result.text !== "string" || !result.text) {
+                        throw new Error("No connection text was returned.");
+                    }
+
+                    text(code, result.text);
+                    copy.disabled = false;
+                } catch (err) {
+                    if (container._generation !== generation) {
+                        return;
+                    }
+
+                    text(code, "Connection text unavailable.");
+                    showError(error, safeError(err));
+                    retry.hidden = false;
+                }
+            })());
+        }
+
+        container.append(
+            el(
+                "p",
+                "private-warning",
+                brokerURL
+                    ? "The text for another computer contains your private " +
+                      "keys. Give it only to an agent you trust."
+                    : "Give it only to an agent you trust."
+            )
+        );
+
+        await Promise.allSettled(tasks);
+    }
+
+    $("connect-button").addEventListener("click", () => {
+        if (stale) {
+            showError(
+                $("topbar-error"),
+                "Studiohand is not responding."
+            );
+            return;
+        }
+
+        $("connect-dialog").showModal();
+        void loadConnectionTexts($("connection-texts"));
+    });
+
+    $("close-connect").addEventListener("click", () => {
+        $("connect-dialog").close();
+    });
+
+    $("connect-dialog").addEventListener("close", () => {
+        clearConnectionTexts($("connection-texts"));
+    });
+
+    /* Welcome setup */
+
+    const SETUP_STATES = {
+        todo: ["Waiting", "neutral"],
+        doing: ["Working", "attention"],
+        done: ["Done", "good"],
+        skipped: ["Skipped", "neutral"],
+        failed: ["Needs you", "attention"]
+    };
+
+    function createSetupStep() {
+        const row = el("li");
+        row._name = el("span", "item-title");
+        row._state = el("span", "status");
+        row._note = el("span", "muted small note");
+        row.append(row._name, row._state, row._note);
+        return row;
+    }
+
+    function updateSetupStep(row, step) {
+        text(row._name, step.name);
+        status(row._state, ...(SETUP_STATES[step.state] || ["Unknown", "attention"]));
+        text(row._note, step.note || "");
+        row._note.hidden = !step.note;
+    }
+
+    function renderWelcome(s) {
+        const dialog = $("welcome-dialog");
+
+        if (s.first_run && !welcomeFinished && !dialog.open) {
+            dialog.showModal();
+        }
+
+        // "Install add-on" on the dashboard runs the same setup: show it here too.
+        if (s.setup && s.setup.running && !dialog.open) {
+            dialog.showModal();
+        }
+
+        if (!dialog.open) {
+            return;
+        }
+
+        const setup = s.setup;
+        $("welcome-start").hidden = !!setup;
+        $("welcome-progress").hidden = !setup;
+        $("welcome-later").hidden = !!setup;
+        $("welcome-finish").hidden = !setup;
+
+        if (!setup) {
+            return;
+        }
+
+        reconcile(
+            $("welcome-steps"), setup.steps, step => step.name,
+            createSetupStep, updateSetupStep, ""
+        );
+
+        const failed = setup.steps.some(step => step.state === "failed");
+        const phase = setup.running ? "running" : failed ? "failed" : "ready";
+
+        text(
+            $("welcome-progress-title"),
+            {running: "Setting up", failed: "Almost there", ready: "Ready"}[phase]
+        );
+        $("welcome-retry").hidden = phase !== "failed";
+        $("welcome-steps").hidden = phase === "ready";
+        $("welcome-connect").hidden = phase !== "ready";
+        $("welcome-finish").disabled = setup.running;
+
+        if (phase !== setupShown) {
+            setupShown = phase;
+            if (phase === "ready") {
+                void loadConnectionTexts($("welcome-connection-texts"));
+            }
+        }
+    }
+
+    for (const id of ["welcome-setup", "welcome-retry"]) {
+        $(id).addEventListener("click", () => {
+            setupShown = "";
+            void perform($(id), $("welcome-error"), "auto_setup");
+        });
+    }
+
+    for (const id of ["welcome-later", "welcome-finish"]) {
+        $(id).addEventListener("click", () => {
+            void perform($(id), $("welcome-error"), "finish_setup", [], {
+                success: () => {
+                    welcomeFinished = true;
+                    $("welcome-dialog").close();
+                    clearConnectionTexts($("welcome-connection-texts"));
+                }
+            });
+        });
+    }
+
+    $("welcome-dialog").addEventListener("cancel", event => {
+        event.preventDefault();
+    });
+
+    /* Polling */
+
+    function validateSnapshot(s) {
+        if (
+            !s ||
+            !s.local ||
+            !s.broker ||
+            !s.settings ||
+            !Array.isArray(s.pcs) ||
+            !Array.isArray(s.programs) ||
+            !Array.isArray(s.folders) ||
+            !Array.isArray(s.approvals) ||
+            !Array.isArray(s.activity)
+        ) {
+            throw new Error("Studiohand returned an incomplete status.");
+        }
+    }
+
+    function render(s) {
+        const pageY = window.scrollY;
+        const pageX = window.scrollX;
+
+        /*
+         * Retain the viewport's visible row when new requests are added
+         * above it, unless the person is already at the top of the page.
+         */
+        let anchor = null;
+        let anchorTop = 0;
+
+        if (pageY > 5) {
+            const headerBottom = document.querySelector(".topbar")
+                .getBoundingClientRect().bottom;
+
+            const candidates = document.querySelectorAll(
+                "main .item, main .request, main .section-header, " +
+                "main .activity-row, main .settings"
+            );
+
+            for (const node of candidates) {
+                const rect = node.getBoundingClientRect();
+
+                if (
+                    rect.height &&
+                    rect.bottom > headerBottom &&
+                    rect.top < window.innerHeight
+                ) {
+                    anchor = node;
+                    anchorTop = rect.top;
+                    break;
+                }
+            }
+        }
+
+        renderOverall(s);
+        renderRequests(s);
+        renderConnection(s);
+        renderPCs(s);
+        renderPrograms(s);
+        renderFolders(s);
+        renderActivity(s);
+        renderSettings(s);
+
+        text($("version"), s.version ? `Studiohand ${s.version}` : "");
+        text($("refresh-status"), stale ? "Status unavailable" : "Status up to date");
+
+        if (pageY > 5 && anchor && anchor.isConnected) {
+            const difference =
+                anchor.getBoundingClientRect().top - anchorTop;
+
+            if (Math.abs(difference) > 1) {
+                window.scrollBy(0, difference);
+            }
+        } else if (Math.abs(window.scrollY - pageY) > 1) {
+            window.scrollTo(pageX, pageY);
+        }
+
+        renderWelcome(s);
+
+        /*
+         * Connection text is intentionally not fetched every second.
+         * Refresh it only if the configured broker address changes
+         * while a connection panel is open.
+         */
+        if (
+            $("connect-dialog").open &&
+            $("connection-texts")._brokerURL !== s.broker.url
+        ) {
+            void loadConnectionTexts($("connection-texts"));
+        }
+    }
+
+    function markUnavailable(message) {
+        stale = true;
+
+        text(
+            $("connection-warning"),
+            `Studiohand is not responding. The information below may be ` +
+            `out of date. ${message}`
+        );
+
+        $("connection-warning").hidden = false;
+
+        if (snapshot) {
+            render(snapshot);
+        } else {
+            status($("overall-status"), "Connection unavailable", "bad");
+            text($("refresh-status"), "Status unavailable");
+        }
+    }
+
+    async function refresh() {
+        if (!api || polling || mutationCount > 0) {
+            return;
+        }
+
+        polling = true;
+        const generation = mutationVersion;
+
+        try {
+            const next = await call("snapshot");
+
+            /*
+             * Discard a snapshot requested before a local mutation.
+             * It may contain permissions or status from before the change.
+             */
+            if (
+                generation !== mutationVersion ||
+                mutationCount > 0
+            ) {
+                return;
+            }
+
+            validateSnapshot(next);
+
+            snapshot = next;
+            stale = false;
+
+            $("connection-warning").hidden = true;
+            text($("connection-warning"), "");
+
+            render(snapshot);
+        } catch (err) {
+            if (
+                generation === mutationVersion &&
+                mutationCount === 0
+            ) {
+                markUnavailable(safeError(err));
+            }
+        } finally {
+            polling = false;
+        }
+    }
+
+    /* Built-in browser preview */
+
+    function makeDemo() {
+        const params = new URLSearchParams(location.search);
+
+        const state = {
+            ok: true,
+            version: "0.1.0",
+            paused: false,
+            local: {
+                on: true,
+                port: 9870
+            },
+            broker: {
+                state: "online",
+                url: "https://broker.example.invalid",
+                latency_ms: 42,
+                error: null
+            },
+            pcs: [
+                {
+                    name: "studio-pc",
+                    this: true,
+                    primary: true,
+                    online: true
+                },
+                {
+                    name: "render-pc",
+                    this: false,
+                    primary: false,
+                    online: true
+                }
+            ],
+            programs: [
+                {
+                    id: "blender",
+                    name: "Blender",
+                    kind: "blender",
+                    state: "listening",
+                    detail: "desk_lamp_v02.blend",
+                    actions: ["stop", "install"]
+                },
+                {
+                    id: "worker",
+                    name: "Background Blender",
+                    kind: "worker",
+                    state: "off",
+                    detail: "Available when enabled",
+                    actions: ["start"]
+                },
+                {
+                    id: "comfy",
+                    name: "ComfyUI",
+                    kind: "comfy",
+                    state: "listening",
+                    detail: "8.2 GB memory free · No queued jobs",
+                    actions: ["stop", "install"]
+                }
+            ],
+            folders: [
+                {
+                    path: "D:\\Studio\\Projects",
+                    access: "edit",
+                    exists: true,
+                    fixed: false,
+                    label: "Project files"
+                },
+                {
+                    path: "D:\\Assets",
+                    access: "read",
+                    exists: true,
+                    fixed: false,
+                    label: "Asset library"
+                },
+                {
+                    path: "E:\\Archive",
+                    access: "off",
+                    exists: true,
+                    fixed: false,
+                    label: "Archive"
+                },
+                {
+                    path: "C:\\Users\\you\\Documents\\Studiohand",
+                    access: "edit",
+                    exists: true,
+                    fixed: true,
+                    label: "Workspace"
+                }
+            ],
+            approvals: [
+                {
+                    id: "demo-request-1",
+                    kind: "render",
+                    tier: "C",
+                    project: "desk-lamp",
+                    summary: "Render a preview of the desk lamp scene.",
+                    detail:
+                        "Output: D:\\Studio\\Projects\\Desk lamp\\preview.png\n" +
+                        "Resolution: 1920 × 1080\n" +
+                        "Engine: Cycles\n" +
+                        "Samples: 64\n" +
+                        "The existing project file will not be changed.",
+                    waiting_s: 0
+                }
+            ],
+            activity: [
+                {
+                    ts: new Date(Date.now() - 95000).toISOString(),
+                    project: "desk-lamp",
+                    type: "exec",
+                    why: "Adjusted the position of the key light",
+                    status: "ok",
+                    error: null
+                },
+                {
+                    ts: new Date(Date.now() - 210000).toISOString(),
+                    project: "desk-lamp",
+                    type: "exec",
+                    why: "Updated the brushed brass material",
+                    status: "ok",
+                    error: null
+                },
+                {
+                    ts: new Date(Date.now() - 370000).toISOString(),
+                    project: "desk-lamp",
+                    type: "read",
+                    why: "Read the project notes",
+                    status: "ok",
+                    error: null
+                }
+            ],
+            undo_project: "desk-lamp",
+            settings: {
+                gateway_name: "studio-pc",
+                workspace: "C:\\Users\\you\\Documents\\Studiohand",
+                ask_tiers: ["C"],
+                worker: false
+            },
+            setup: null,
+            first_run: params.get("welcome") === "1"
+        };
+
+        const startedAt = Date.now();
+        let folderNumber = 0;
+        let programNumber = 0;
+
+        const remembered = new Set();
+
+        const ok = values => ({ok: true, ...values});
+        const fail = error => ({ok: false, error});
+        const clone = value => JSON.parse(JSON.stringify(value));
+
+        if (state.first_run) {
+            state.programs[0].state = "setup";
+            state.programs[0].detail = "Add-on not installed";
+            state.programs[0].actions = ["install"];
+
+            state.approvals = [];
+            state.activity = [];
+            state.undo_project = null;
+        }
+
+        if (params.get("approval") === "0") {
+            state.approvals = [];
+        }
+
+        function addActivity(project, why, type = "settings") {
+            state.activity.unshift({
+                ts: new Date().toISOString(),
+                project: project || "",
+                type,
+                why,
+                status: "ok",
+                error: null
+            });
+
+            state.activity = state.activity.slice(0, 30);
+        }
+
+        function syncWorker() {
+            const worker = state.programs.find(
+                program => program.id === "worker"
+            );
+
+            if (!worker) {
+                return;
+            }
+
+            worker.state = state.settings.worker ? "listening" : "off";
+
+            worker.detail = state.settings.worker
+                ? "Ready for background work"
+                : "Available when enabled";
+
+            worker.actions = state.settings.worker
+                ? ["stop"]
+                : ["start"];
+        }
+
+        return {
+            async snapshot() {
+                const elapsed = Math.floor(
+                    (Date.now() - startedAt) / 1000
+                );
+
+                for (const request of state.approvals) {
+                    request.waiting_s = elapsed;
+                }
+
+                state.approvals = state.approvals.filter(
+                    request => request.waiting_s < 110
+                );
+
+                return clone(state);
+            },
+
+            async pause(value) {
+                state.paused = !!value;
+
+                if (state.paused) {
+                    state.approvals = [];
+                }
+
+                return ok();
+            },
+
+            async decide(id, allow, remember) {
+                const request = state.approvals.find(
+                    item => item.id === id
+                );
+
+                if (!request) {
+                    return fail("This request is no longer waiting.");
+                }
+
+                if (allow && remember) {
+                    const key = JSON.stringify([
+                        request.kind,
+                        request.project
+                    ]);
+
+                    remembered.add(key);
+
+                    state.approvals = state.approvals.filter(item =>
+                        JSON.stringify([item.kind, item.project]) !== key
+                    );
+                } else {
+                    state.approvals = state.approvals.filter(
+                        item => item.id !== id
+                    );
+                }
+
+                addActivity(
+                    request.project,
+                    allow ? "Request approved" : "Request denied",
+                    "approval"
+                );
+
+                return ok();
+            },
+
+            async pick_folder() {
+                folderNumber += 1;
+
+                return ok({
+                    path: `D:\\Studio\\New folder ${folderNumber}`
+                });
+            },
+
+            async set_folder(path, access) {
+                if (!["off", "read", "edit"].includes(access)) {
+                    return fail("Choose a valid access level.");
+                }
+
+                const entry = state.folders.find(
+                    folder => folder.path === path
+                );
+
+                if (entry && entry.fixed) {
+                    return fail("Access to this folder is fixed.");
+                }
+
+                if (entry) {
+                    entry.access = access;
+                } else {
+                    state.folders.push({
+                        path,
+                        access,
+                        exists: true,
+                        fixed: false,
+                        label: ""
+                    });
+                }
+
+                return ok();
+            },
+
+            async remove_folder(path) {
+                const entry = state.folders.find(
+                    folder => folder.path === path
+                );
+
+                if (entry && entry.fixed) {
+                    return fail("This folder cannot be removed.");
+                }
+
+                state.folders = state.folders.filter(
+                    folder => folder.path !== path
+                );
+
+                return ok();
+            },
+
+            async pick_program() {
+                programNumber += 1;
+
+                return ok({
+                    path:
+                        "C:\\Program Files\\Studio Tools\\" +
+                        `viewer${programNumber}.exe`
+                });
+            },
+
+            async add_program(name, path) {
+                if (
+                    !/^[a-z][a-z0-9_-]{0,23}$/.test(name) ||
+                    ["blender", "worker", "comfy"].includes(name)
+                ) {
+                    return fail("Choose a different program name.");
+                }
+
+                if (state.programs.some(program => program.id === name)) {
+                    return fail("A program with this name already exists.");
+                }
+
+                state.programs.push({
+                    id: name,
+                    name,
+                    kind: "app",
+                    state: "off",
+                    detail: path,
+                    actions: ["start"]
+                });
+
+                return ok();
+            },
+
+            async remove_program(id) {
+                const program = state.programs.find(
+                    item => item.id === id
+                );
+
+                if (!program || program.kind !== "app") {
+                    return fail("This program cannot be removed.");
+                }
+
+                state.programs = state.programs.filter(
+                    item => item.id !== id
+                );
+
+                return ok();
+            },
+
+            async start_program(id) {
+                const program = state.programs.find(
+                    item => item.id === id
+                );
+
+                if (!program) {
+                    return fail("Program not found.");
+                }
+
+                if (id === "worker") {
+                    state.settings.worker = true;
+                    syncWorker();
+                } else {
+                    program.state = "listening";
+                    program.actions = ["stop"];
+
+                    if (["blender", "comfy"].includes(program.kind)) {
+                        program.actions.push("install");
+                    }
+                }
+
+                return ok();
+            },
+
+            async stop_program(id) {
+                const program = state.programs.find(
+                    item => item.id === id
+                );
+
+                if (!program) {
+                    return fail("Program not found.");
+                }
+
+                if (id === "worker") {
+                    state.settings.worker = false;
+                    syncWorker();
+                } else {
+                    program.state = "off";
+                    program.actions = ["start"];
+
+                    if (["blender", "comfy"].includes(program.kind)) {
+                        program.actions.push("install");
+                    }
+                }
+
+                return ok();
+            },
+
+            async install_addon(id) {
+                const program = state.programs.find(
+                    item => item.id === id
+                );
+
+                if (
+                    !program ||
+                    !["blender", "comfy"].includes(program.kind)
+                ) {
+                    return fail("An add-on is not available for this program.");
+                }
+
+                program.state = "offline";
+                program.detail = "Add-on installed. Open the program.";
+                program.actions = ["start", "install"];
+
+                return ok();
+            },
+
+            async undo(project) {
+                if (project !== state.undo_project) {
+                    return fail("There is no change to undo.");
+                }
+
+                state.undo_project = null;
+
+                addActivity(project, "Undid the latest scene change", "undo");
+
+                return ok();
+            },
+
+            async connect_text(remote) {
+                if (remote && !state.broker.url) {
+                    return fail("Set a broker address first.");
+                }
+
+                return ok({
+                    text: JSON.stringify({
+                        live_url: remote
+                            ? state.broker.url
+                            : `http://127.0.0.1:${state.local.port}`,
+                        relay_auth: "preview only",
+                        e2e_key: "preview only"
+                    }, null, 2)
+                });
+            },
+
+            async set_setting(key, value) {
+                if (key === "gateway_name") {
+                    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(value)) {
+                        return fail(
+                            "Use a name of up to 32 lowercase letters, " +
+                            "numbers, hyphens or underscores."
+                        );
+                    }
+
+                    state.settings.gateway_name = value;
+
+                    const localPC = state.pcs.find(pc => pc.this);
+
+                    if (localPC) {
+                        localPC.name = value;
+                    }
+                } else if (key === "workspace") {
+                    const old = state.settings.workspace;
+                    state.settings.workspace = value;
+
+                    const folder = state.folders.find(
+                        item => item.fixed && item.path === old
+                    );
+
+                    if (folder) {
+                        folder.path = value;
+                    }
+                } else if (key === "ask_tiers") {
+                    if (
+                        !Array.isArray(value) ||
+                        value.some(tier => !["B", "C"].includes(tier))
+                    ) {
+                        return fail("Choose valid approval settings.");
+                    }
+
+                    state.settings.ask_tiers = [...value];
+                } else if (key === "worker") {
+                    state.settings.worker = !!value;
+                    syncWorker();
+                } else if (key === "broker_url") {
+                    if (value) {
+                        let url;
+
+                        try {
+                            url = new URL(value);
+                        } catch (_) {
+                            return fail("Enter a valid broker address.");
+                        }
+
+                        if (url.protocol !== "https:" || !url.hostname) {
+                            return fail("The broker address must use https.");
+                        }
+                    }
+
+                    state.broker.url = value.replace(/\/+$/, "");
+                    state.broker.state = value ? "online" : "off";
+                    state.broker.latency_ms = value ? 42 : null;
+                    state.broker.error = null;
+                } else {
+                    return fail("This setting is not available.");
+                }
+
+                return ok();
+            },
+
+            async auto_setup() {
+                const names = ["Project folder", "Your programs", "Blender", "ComfyUI"];
+                const steps = names.map(name => ({name, state: "todo", note: ""}));
+                state.setup = {running: true, steps};
+                const fails = params.get("fail") === "1" && !state.setupTried;
+                state.setupTried = true;
+                names.forEach((_, i) => {
+                    setTimeout(() => { steps[i].state = "doing"; }, i * 700);
+                    setTimeout(() => {
+                        steps[i].state = i === 2 && fails ? "failed" : "done";
+                        steps[i].note = i === 2 && fails
+                            ? "Blender is open. Save your work, close it, then press Try again."
+                            : ["C:\\Users\\you\\Documents\\Studiohand", "After Effects, DaVinci Resolve, Cinema 4D, Plasticity, FFmpeg", "Connected: 5.2", "Connected"][i];
+                        if (i === names.length - 1) {
+                            state.setup.running = false;
+                        }
+                    }, i * 700 + 600);
+                });
+                return ok();
+            },
+
+            async finish_setup() {
+                state.setup = null;
+                state.first_run = false;
+                return ok();
+            }
+        };
+    }
+
+    /* Startup */
+
+    async function initialise() {
+        const deadline = performance.now() + 1500;
+
+        /*
+         * WebView2 may inject the Python bridge after the document loads.
+         * Wait for the actual API, not just the pywebview object.
+         */
+        while (
+            !(window.pywebview && window.pywebview.api) &&
+            performance.now() < deadline
+        ) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+
+        if (window.pywebview && window.pywebview.api) {
+            api = window.pywebview.api;
+        } else {
+            api = makeDemo();
+            $("demo-notice").hidden = false;
+        }
+
+        void refresh();
+
+        window.setInterval(() => {
+            /*
+             * If the bridge arrives late, discard the preview and switch
+             * to the real app without carrying preview changes across.
+             */
+            if (
+                !$("demo-notice").hidden &&
+                window.pywebview &&
+                window.pywebview.api &&
+                mutationCount === 0 &&
+                !polling
+            ) {
+                for (const dialog of document.querySelectorAll("dialog[open]")) {
+                    dialog.close();
+                }
+
+                clearConnectionTexts($("connection-texts"));
+                clearConnectionTexts($("welcome-connection-texts"));
+
+                dirtyFields.clear();
+
+                for (const id of [
+                    "requests-list",
+                    "pcs-list",
+                    "programs-list",
+                    "folders-list",
+                    "activity-list"
+                ]) {
+                    const container = $(id);
+                    container.replaceChildren();
+                    container._rows = new Map();
+                    container._empty = null;
+                }
+
+                api = window.pywebview.api;
+                snapshot = null;
+                stale = true;
+                welcomeFinished = false;
+                setupShown = "";
+
+                $("demo-notice").hidden = true;
+                status($("overall-status"), "Connecting", "attention");
+            }
+
+            void refresh();
+        }, 1000);
+    }
+
+    /*
+     * Once a native select loses focus, reconcile it with the latest
+     * authoritative state. The open menu is never interrupted by polling.
+     */
+    $("folders-list").addEventListener("focusout", event => {
+        if (event.target.tagName !== "SELECT") {
+            return;
+        }
+
+        const select = event.target;
+
+        queueMicrotask(() => {
+            if (
+                document.activeElement !== select &&
+                !pendingActions.has(select) &&
+                snapshot &&
+                !stale
+            ) {
+                renderFolders(snapshot);
+            }
+        });
+    });
+
+    void initialise();
+})();
+</script>
+
+</body>
+</html>
