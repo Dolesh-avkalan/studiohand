@@ -27,7 +27,7 @@ names what is missing and how to fix it. The command's full path is in the text 
 ## Other programs
 
 **Add program** takes any `.exe` except command shells and script hosts. A program with a command line can be run by
-the agent (`app run`), with your approval. Some of them can run scripts (Houdini's `hython`, Nuke, Unreal): allowing that
+the agent (`app run`). Let the window ask first if you want to approve each one. Some of them can run scripts (Houdini's `hython`, Nuke, Unreal): allowing that
 means allowing whatever the script does.
 
 ## Blender in the background

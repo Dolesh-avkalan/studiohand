@@ -5,21 +5,27 @@
 Studiohand is a small Windows app. It connects an AI agent (Claude Code, Codex, or anything
 that can run a command line) to the programs on your PC: Blender, ComfyUI, and any other program
 you add, such as DaVinci Resolve, Nuke, Houdini, After Effects or FFmpeg. You see what is connected,
-what the agent did, and what it wants to do next. You say yes, no, or pause.
+and what the agent did, and you can pause it at any time. The agent can run on the same PC, or on another
+computer or in the cloud.
 
 ```
  your agent ──> studiohand-cli ──encrypted──> Studiohand app ──> Blender (open, or in the background)
-                                              checks, logs,      ──> ComfyUI
-                                              keeps a log        ──> any program with a command line
+                                              checks and logs    ──> ComfyUI
+                                                                 ──> any program with a command line
                                                                  ──> files in the folders you opened
 ```
 
 ## Start
 
-1. Download `Studiohand-Setup.exe` from the releases page and open it. No administrator rights.
+1. Download `Studiohand-Setup.exe` from the [releases page](https://github.com/Dolesh-avkalan/studiohand/releases/latest) and open it. No administrator rights.
    (Windows may warn about a new, unsigned program: **More info > Run anyway**. The checksum is next to the file.)
 2. Press **Set up**. It finds your programs and connects them.
-3. Press **Copy** and paste the text to your AI agent.
+3. Press **Connect an agent**:
+   - **Codex, Claude or Cursor on this PC:** press **Add to ...**, then restart that app.
+   - **Another agent on this PC:** copy the text and paste it to the agent.
+   - **An agent somewhere else:** **Somewhere else > Turn on remote access** puts a small broker into your own Cloudflare
+     account. You give the agent an address, it asks to connect, and you give it the one-time code from the window.
+     No keys go through the chat.
 
 Then ask it for something: *"Look at my open scene and tell me why the render is dark."*
 
@@ -73,8 +79,16 @@ Tests: `python scripts/run_tests.py`. Build the .exe: [docs/setup.md](docs/setup
 
 ## State
 
-Version 0.1, tested on Windows 11 with Blender 5.2 and ComfyUI 0.46. The app is for Windows; the
-command line also runs on Linux and macOS.
+Version 0.5, tested on Windows 11 with Blender 5.2 and ComfyUI 0.46. The app is for Windows; the
+command line is plain Python and is meant to run on Linux and macOS too.
+
+| | |
+|---|---|
+| **Add to Codex** | used with the Codex desktop app |
+| **Add to Claude**, **Add to Cursor** | new, not tested with those apps yet |
+| **Turn on remote access** | new, still being tested. `cloudflare/setup-broker.ps1` sets up the same broker and has been used |
+
+Something doesn't work? Please open an issue with what `studiohand-cli doctor` says.
 
 Made by Dolesh Sao, with AI coding agents writing code under direction and review.
 Licence: [GPL-3.0-or-later](LICENSE).
