@@ -49,7 +49,8 @@ a connected tool (MCP) there. This also works when the app keeps its agent's com
 
 ## An agent on another computer
 
-An agent on this PC needs nothing more. For one elsewhere, a small broker passes encrypted messages. It runs in
+An agent on this PC needs nothing more. For one elsewhere, a small broker passes encrypted messages. Apps that only take a link
+can use an [MCP link](remote-access.md#or-use-an-mcp-link). It runs in
 your own Cloudflare account (the free plan was enough for one PC; check the current limits).
 
 **[Remote access, step by step](remote-access.md)**: the Cloudflare account, each step with pictures, what it costs, and how to remove it.

@@ -22,6 +22,7 @@ LOOK = {"doctor", "status", "inspect", "scene", "shot", "gn", "attrs", "motion",
         "pcs", "blenders"}
 LOOK_SUB = {"app": {"list"}, "feature": {"list", "show"}, "comfy": {"status", "models", "nodes", "workflows"}, "project": {"list"}, "session": {"start"}}
 NEVER = {"mcp": "this is it", "pair": "this computer is connected already", "xfer": "use it from a terminal"}
+STATELESS = "2026-07-28"        # this one has no `initialize`: every message stands alone
 TEXT_MAX, IMAGES_MAX, IMAGE_MAX = 60000, 8, 4_000_000
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")
 INSTRUCTIONS = """Studiohand lets you use the programs on this person's PC: any program with a command line that they added, \
@@ -122,6 +123,15 @@ class Server:
                      '["capabilities","--search","WORD"]. Give changes --why.',
                      readOnlyHint=False, destructiveHint=True, openWorldHint=False)]
 
+    def command(self):
+        return [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).with_name("client.py"))]
+
+    def environment(self):
+        return {k: v for k, v in os.environ.items() if k not in ("MSYSTEM", "STUDIOHAND_CONFIG")}
+
+    def instructions(self):
+        return INSTRUCTIONS
+
     def call(self, name, given):
         args, files = given.get("args"), given.get("files") or {}
         why = refuse(args, name == "studiohand_look")
@@ -133,11 +143,9 @@ class Server:
         try:
             for k, v in files.items():
                 (Path(work) / k).write_text(v, encoding="utf-8")
-            me = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).with_name("client.py"))]
-            env = {k: v for k, v in os.environ.items() if k not in ("MSYSTEM", "STUDIOHAND_CONFIG")}
             try:
-                r = subprocess.run([*me, *args], cwd=work, stdin=subprocess.DEVNULL, capture_output=True, timeout=900,
-                                   env={**env, "STUDIOHAND_FENCE": work, "PYTHONUTF8": "1"},
+                r = subprocess.run([*self.command(), *args], cwd=work, stdin=subprocess.DEVNULL, capture_output=True, timeout=900,
+                                   env={**self.environment(), "STUDIOHAND_FENCE": work, "PYTHONUTF8": "1"},
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             except subprocess.TimeoutExpired:
                 return [{"type": "text", "text": "No answer within 15 minutes. It may still be running: look with "
@@ -153,18 +161,20 @@ class Server:
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
-    def handle(self, m):
-        mid, method, p = m.get("id"), m.get("method"), m.get("params") or {}
-        if mid is None:
-            return          # a notification
-        if method == "initialize":
+    def answer(self, method, p, stateless=False):
+        """(result, None) or (None, error) for one request."""
+        info = {"name": "studiohand", "title": "Studiohand", "version": "1"}
+        if method == "initialize" and not stateless:
             v = p.get("protocolVersion")
-            result = {"protocolVersion": v if v in VERSIONS else VERSIONS[1], "capabilities": {"tools": {}},
-                      "serverInfo": {"name": "studiohand", "title": "Studiohand", "version": "1"}, "instructions": INSTRUCTIONS}
-        elif method == "ping":
+            return {"protocolVersion": v if v in VERSIONS else VERSIONS[1], "capabilities": {"tools": {}},
+                    "serverInfo": info, "instructions": self.instructions()}, None
+        if method == "server/discover" and stateless:
+            result = {"supportedVersions": [STATELESS, *VERSIONS], "capabilities": {"tools": {}}, "ttlMs": 300000, "cacheScope": "private",
+                      "instructions": self.instructions(), "_meta": {"io.modelcontextprotocol/serverInfo": info}}
+        elif method == "ping" and not stateless:
             result = {}
         elif method == "tools/list":
-            result = {"tools": self.tools()}
+            result = {"tools": self.tools(), **({"ttlMs": 300000, "cacheScope": "private"} if stateless else {})}
         elif method == "tools/call" and p.get("name") in ("studiohand", "studiohand_look"):
             try:
                 content, failed = self.call(p["name"], p.get("arguments") or {})
@@ -172,8 +182,14 @@ class Server:
                 content, failed = [{"type": "text", "text": f"{type(e).__name__}: {e}"}], True
             result = {"content": content, "isError": failed}
         else:
-            return self.send({"id": mid, "error": {"code": -32601, "message": f"unknown: {method}"}})
-        self.send({"id": mid, "result": result})
+            return None, {"code": -32601, "message": f"unknown: {str(method)[:60]}"}
+        return {**({"resultType": "complete"} if stateless else {}), **result}, None
+
+    def handle(self, m):
+        if m.get("id") is None:
+            return          # a notification
+        result, error = self.answer(m.get("method"), m.get("params") or {})
+        self.send({"id": m["id"], **({"error": error} if error else {"result": result})})
 
     def serve(self, lines):
         try:

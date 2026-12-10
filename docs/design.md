@@ -44,6 +44,8 @@ levels, path checks and log without doing anything.
 render or delete twice.
 
 **Encryption end to end.** The broker is a convenience and must not be trusted. It can drop messages, not read or change them.
+The one exception is the MCP link (`gateway/weblink.py`), off by default: chat apps speak plain HTTPS, which ends at the broker. Sign-in, tokens
+and tools still live on the PC, so the broker only passes requests on.
 
 **A second Blender for long work.** Blender does one thing at a time on its main thread. A background one keeps the artist's window free.
 

@@ -74,7 +74,7 @@ def load_config(path=None):
         raise SystemExit(f"no connection file at {path}")
     cfg = None
     if not path and all(env.values()):
-        cfg = env
+        cfg = {**env, "agent": os.environ.get("STUDIOHAND_AGENT") or None}
     else:
         try:
             os.listdir(settings_home())

@@ -1221,6 +1221,24 @@ dialog::backdrop {
             <p id="remote-error" class="error" role="alert"></p>
         </section>
         <div id="connection-texts" class="stack" style="gap:18px"></div>
+        <section id="link-section" class="connection-block" aria-labelledby="link-title" hidden>
+            <div class="row">
+                <h3 id="link-title" class="grow">Or use an MCP link</h3>
+                <button id="link-copy">Copy</button>
+            </div>
+            <p id="link-text" class="muted small"></p>
+            <pre id="link-url" class="detail mono" tabindex="0"></pre>
+            <p id="link-warning" class="small" role="alert">The link is encrypted on the way, but your own Cloudflare broker has to open
+                these messages to pass them on. Whoever controls your Cloudflare account could read them and use this PC.
+                Agents paired the other way stay fully encrypted.</p>
+            <div class="row">
+                <button id="link-on">Turn on the link</button>
+                <button id="link-cancel" class="quiet">Cancel</button>
+                <button id="link-off" class="quiet">Turn off the link</button>
+            </div>
+            <p id="link-note" class="muted small" role="status"></p>
+            <p id="link-error" class="error" role="alert"></p>
+        </section>
         <section id="pair-section" aria-label="Agents asking to connect">
             <div id="pair-list"></div>
             <p id="pair-status" class="muted" role="status"></p>
@@ -1799,7 +1817,7 @@ dialog::backdrop {
             button("Copy code", async () => {
                 try {
                     await copyText(code.textContent);
-                    text(note, "Copied. Paste it to the agent.");
+                    text(note, request.web ? "Copied. Paste it on the page in your browser." : "Copied. Paste it to the agent.");
                 } catch (err) {
                     showError(error, safeError(err));
                 }
@@ -1832,7 +1850,7 @@ dialog::backdrop {
         line.hidden = requests.length > 0;
         text(line, line._joined || (
             s.pairing.open_s
-                ? "2. Wait for your agent to ask. A code appears here: copy it to the agent."
+                ? "2. Wait for your agent or app to ask. A code appears here: copy it to the agent, or into the page in your browser."
                 : "Closed for new agents. Close this panel and open it again."));
 
         const unseen = requests.filter(r => !shownRequests.has(r.id));
@@ -1875,9 +1893,9 @@ dialog::backdrop {
 
     function updateAgent(row, agent) {
         text(row._name, agent.name);
-        text(row._seen, agent.seen_s === null
+        text(row._seen, (agent.web ? "MCP link · " : "") + (agent.seen_s === null
             ? `Added ${new Date(agent.added).toLocaleDateString()}`
-            : agent.seen_s < 60 ? "Active now" : `Active ${Math.floor(agent.seen_s / 60)} min ago`);
+            : agent.seen_s < 60 ? "Active now" : `Active ${Math.floor(agent.seen_s / 60)} min ago`));
     }
 
     function renderAgents(s) {
@@ -1953,6 +1971,20 @@ dialog::backdrop {
         $("connection-texts").hidden = remote && (!on || r.running);
         $("pair-section").hidden = !remote || !on || r.running;
 
+        const arming = !!$("link-section")._arming && !s.link.on;
+        $("link-section").hidden = !remote || !on || r.running;
+        text($("link-text"), s.link.on
+            ? "Add this address in your app as a custom connector or MCP server. A page opens and asks for the code shown below."
+            : s.broker.old
+                ? "For apps that take a link, such as Claude or ChatGPT. Press Update above first."
+                : "For apps that take a link, such as Claude or ChatGPT, without any download.");
+        text($("link-url"), s.link.url);
+        $("link-url").hidden = $("link-copy").hidden = $("link-off").hidden = !s.link.on;
+        $("link-warning").hidden = !arming;
+        $("link-cancel").hidden = !arming;
+        $("link-on").hidden = s.link.on || s.broker.old;
+        text($("link-on"), arming ? "I understand, turn it on" : "Turn on the link");
+
         text($("remote-text"), r.running
             ? "Setting up remote access. You can keep working."
             : !on
@@ -1995,7 +2027,36 @@ dialog::backdrop {
             void perform($(id), $("remote-error"), "open_page", [page || $(id)._page]));
     }
 
+    function armLink(on) {
+        $("link-section")._arming = on;
+        showError($("link-error"));
+        text($("link-note"), "");
+        renderRemote(snapshot);
+    }
+
+    $("link-on").addEventListener("click", () => {
+        if (!$("link-section")._arming) {
+            armLink(true);
+        } else {
+            void perform($("link-on"), $("link-error"), "set_setting", ["web_link", true], { success: () => armLink(false) });
+        }
+    });
+    $("link-cancel").addEventListener("click", () => armLink(false));
+    $("link-off").addEventListener("click", () =>
+        void perform($("link-off"), $("link-error"), "set_setting", ["web_link", false], {
+            success: () => text($("link-note"), "Off. Apps that use it can't reach this PC until you turn it on again.")
+        }));
+    $("link-copy").addEventListener("click", async () => {
+        try {
+            await copyText($("link-url").textContent);
+            text($("link-note"), "Copied to clipboard.");
+        } catch (err) {
+            showError($("link-error"), safeError(err));
+        }
+    });
+
     function openConnect(remote = false) {
+        $("link-section")._arming = false;
         $("pair-status")._joined = "";
         void perform($("connect-button"), $("topbar-error"), "open_pairing");
         $("connect-dialog").showModal();
@@ -3630,6 +3691,7 @@ dialog::backdrop {
             },
             agentApps: [{ id: "codex", name: "Codex", added: false }, { id: "cursor", name: "Cursor", added: true }],
             remote: { running: false, steps: [], question: null },
+            link: { on: false, url: "" },
             pairing: { open_s: 600, requests: params.get("pair") !== "1" ? [] : [
                 { id: "r1", name: "Claude Code", code: "K7QM-4XHP-9TRA", expires_s: 590 }
             ] },
@@ -4153,6 +4215,11 @@ dialog::backdrop {
             },
 
             async set_setting(key, value) {
+                if (key === "web_link") {
+                    state.link = { on: value, url: value ? state.broker.url + "/mcp" : "" };
+                    return ok();
+                }
+
                 if (key === "gateway_name") {
                     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(value)) {
                         return fail(

@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
-for _p in (str(ROOT), str(ROOT / "gateway")):
+for _p in (str(ROOT), str(ROOT / "client"), str(ROOT / "gateway")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -29,11 +29,13 @@ from approvals import Approvals  # noqa: E402
 from localserver import LocalServer  # noqa: E402
 from pairing import MAX_AGENTS, Pairing  # noqa: E402
 from store import Settings  # noqa: E402
+from weblink import WebLink  # noqa: E402
 from workspace import Workspace  # noqa: E402
 
 VERSION = gw.GATEWAY_VERSION
 WORKER_PORT = 9891
 SEEN_MAX = 500
+PART = 500_000          # characters in one message to the broker
 # what the person reads in an approval request
 WORDS = {
     "exec": "run a script in Blender", "run_and_verify": "run a script in Blender and check it",
@@ -83,6 +85,7 @@ class Service:
         self._undo_project = None
         self.pairing = Pairing(self._new_agent)
         self._agent_seen = {}
+        self.link = WebLink(self)
         self.reload()
 
     # ---- settings -> gateway config ----
@@ -286,7 +289,7 @@ class Service:
     def _broker_loop(self, gen, url):
         import websocket
         d = self.settings.data
-        ws_url = "wss://" + url.split("://", 1)[1] + f"/ws?gw={d['gateway_name']}&primary={int(d['primary'])}"
+        ws_url = "wss://" + url.split("://", 1)[1] + f"/ws?gw={d['gateway_name']}&primary={int(d['primary'])}&web={int(self.link.on)}"
         backoff = 1
         while gen == self._broker_gen and not self._stop.is_set():
             try:
@@ -321,13 +324,18 @@ class Service:
         try:
             m = json.loads(raw)
             mid = m["id"]
-            reply = (json.dumps(self.pairing.handle(m["pair"])) if "pair" in m
+            reply = (json.dumps(self.link.handle(m["web"])) if "web" in m
+                     else json.dumps(self.pairing.handle(m["pair"])) if "pair" in m
                      else self.on_envelope(m["body"], channel="cloud"))
         except Exception as e:      # noqa: BLE001
             print(f"[studiohand] refused a message: {type(e).__name__}", file=sys.stderr)
             reply = json.dumps({"status": "error", "error": "message refused: this agent was removed, or the clock of one "
                                                            "computer is wrong. Ask the person, then pair again"})
         try:
+            while len(reply) > PART:        # only web answers get this long
+                with lock:
+                    ws.send(json.dumps({"id": mid, "part": reply[:PART]}))
+                reply = reply[PART:]
             with lock:
                 ws.send(json.dumps({"id": mid, "body": reply}))
         except Exception:       # noqa: BLE001 - the loop notices and reconnects
@@ -446,7 +454,8 @@ class Service:
                 "folders": folders, "approvals": self.approvals.pending(),
                 "activity": self.workspace.recent(30), "undo_project": self._undo_project,
                 "pairing": self.pairing.state(),
-                "agents": [{"id": a["id"], "name": a["name"], "added": a["added"],
+                "link": {"on": self.link.on, "url": self.link.resource if self.link.on else ""},
+                "agents": [{"id": a["id"], "name": a["name"], "added": a["added"], "web": "web" in a,
                             "seen_s": int(time.time() - self._agent_seen[a["id"]]) if a["id"] in self._agent_seen else None}
                            for a in d["agents"]],
                 "settings": {"gateway_name": me, "workspace": d["workspace"], "ask_tiers": d["ask_tiers"],
@@ -471,7 +480,7 @@ class Service:
     def set_setting(self, key, value):
         old = dict(self.settings.data)
         self.change(self.settings.set, key, value)
-        if key in ("broker_url", "gateway_name"):
+        if key in ("broker_url", "gateway_name", "web_link"):
             self.start_broker()
             if key == "gateway_name":
                 self.start_local()
@@ -489,6 +498,16 @@ class Service:
         a = self.settings.add_agent(name)
         self.reload()
         return {"agent": a["id"], "e2e_key": a["key"], "relay_auth": rc.agent_token(d["relay_auth"], a["id"])}
+
+    def new_web_agent(self, name, client):
+        """An app that signed in through the link. Connecting the same one again replaces it."""
+        for a in [a for a in self.settings.data["agents"] if (a.get("web") or {}).get("client") == client]:
+            self.settings.remove_agent(a["id"])
+        if len(self.settings.data["agents"]) >= MAX_AGENTS:
+            raise PermissionError("too many agents: the person has to remove one first")
+        a = self.settings.add_agent(name, web={"client": client, "n": 1, "at": int(time.time())})
+        self.reload()
+        return a
 
     def remove_agent(self, agent_id):
         """Cuts off this agent at once; the others keep working."""

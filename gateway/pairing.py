@@ -7,6 +7,7 @@
 Open only while the person asked for it (Connect an agent, 10 minutes). A code works once.
 """
 
+import hmac
 import json
 import secrets
 import threading
@@ -45,7 +46,7 @@ class Pairing:
             self._clean()
             now = time.monotonic()
             return {"open_s": max(0, int(self._until - now)),
-                    "requests": [{"id": r, "name": w["name"], "code": w["code"], "expires_s": int(w["until"] - now)}
+                    "requests": [{"id": r, "name": w["name"], "code": w["code"], "web": "ticket" in w, "expires_s": int(w["until"] - now)}
                                  for r, w in self._waiting.items()]}
 
     def _clean(self):
@@ -64,6 +65,35 @@ class Pairing:
             return {"status": "error", "error": str(e)}
         except Exception:       # noqa: BLE001 - say nothing about why to a stranger
             return {"status": "error", "error": "not a valid pairing message"}
+
+    # an app that signs in through a web page (weblink.py): same window, same codes, same limits
+    def web_start(self, name, ticket, key):
+        """A request with a code in the window; loading the page again replaces it."""
+        with self._lock:
+            self._clean()
+            now = time.monotonic()
+            for r in [r for r, w in self._waiting.items() if w.get("same") == key]:
+                del self._waiting[r]
+            if now >= self._until or len(self._waiting) >= MAX_WAITING:
+                raise PermissionError("pairing is closed")
+            rid = secrets.token_hex(16)
+            self._waiting[rid] = {"name": name, "code": rc.new_code(), "ticket": ticket, "same": key, "until": now + OPEN_S, "tries": 0}
+            return rid
+
+    def web_finish(self, rid, code):
+        """(True, ticket) for the right code, (False, ticket) to try again, (False, None) when it is over."""
+        def plain(c):
+            return "".join(x for x in c.upper() if x in rc.CODE_LETTERS).encode()
+        with self._lock:
+            self._clean()
+            w = self._waiting.get(rid)
+            if w is None or "ticket" not in w:
+                return False, None
+            w["tries"] += 1
+            ok = hmac.compare_digest(plain(code), plain(w["code"]))
+            if ok or w["tries"] >= MAX_TRIES:
+                del self._waiting[rid]
+            return ok, w["ticket"] if ok or w["tries"] < MAX_TRIES else None
 
     def _start(self, m):
         name = "".join(c for c in str(m.get("name") or "") if c.isascii() and c.isprintable()).strip()[:40] or "An agent"
@@ -87,7 +117,7 @@ class Pairing:
         with self._lock:
             self._clean()
             w = self._waiting.get(rid)
-            if w is None:
+            if w is None or "ticket" in w:
                 raise PermissionError("this request has ended: start again")
             w["tries"] += 1
             key = rc.pair_key(w["private"], w["agent"], w["code"], rid, w["agent"], w["public"])

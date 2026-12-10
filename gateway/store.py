@@ -168,6 +168,7 @@ class Settings:
             "e2e_key": e2e_key,
             "local_port": 9870,
             "broker_url": "",
+            "web_link": False,      # the MCP link for apps that take one: the broker can read those messages
             "workspace": str(Path.home() / "Documents" / "Studiohand"),
             "allow_tiers": ["A", "B", "C"],
             "ask_tiers": [],        # the agent decides when to ask, in its chat; B, C = ask in the window too
@@ -410,7 +411,7 @@ class Settings:
     def set(self, key, value):
         allowed = {
             "gateway_name", "ask_tiers", "broker_url", "workspace",
-            "worker", "comfy_url", "blender_exe",
+            "worker", "comfy_url", "blender_exe", "web_link",
         }
         if key not in allowed:
             raise ValueError("That setting cannot be changed.")
@@ -451,6 +452,9 @@ class Settings:
             if not isinstance(value, str) or not _GATEWAY_NAME_RE.fullmatch(value):
                 raise ValueError("The PC name uses only a-z, 0-9, _ or - (max 32).")
 
+        elif key == "web_link":
+            new_value = value is True
+
         elif key == "worker":
             new_value = bool(value)
 
@@ -475,9 +479,9 @@ class Settings:
         self.data["agents"] = []
         self.save()
 
-    def add_agent(self, name):
+    def add_agent(self, name, **more):
         agent = {"id": secrets.token_hex(8), "name": name, "key": _new_secret(),
-                 "added": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+                 "added": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), **more}
         self.data["agents"] = [*self.data["agents"], agent]
         self.save()
         return agent

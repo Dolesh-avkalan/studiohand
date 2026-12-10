@@ -3,7 +3,7 @@
 **Give your AI agent the software on your PC. From anywhere.**
 
 Studiohand is a small Windows app. It is the open door between an AI agent (Claude Code, Codex, or anything that can run a
-command line) and **any program on your PC that has a command line**. The agent can sit on the same PC, on another computer or
+command line or take an MCP link) and **any program on your PC that has a command line**. The agent can sit on the same PC, on another computer or
 in the cloud. You choose the programs, you see what happens, and you can pause it at any time.
 
 ```
@@ -21,7 +21,7 @@ command, tries it, and saves it. From then on every agent on this PC can use it 
 > Messages are encrypted and only agents you connect can use it, but encryption protects the way in, not what a connected agent does.
 > A connected agent can run the programs you add and change files in the folders you open. If you press **Allow scripts** for a
 > program, it can do anything you can do on this PC. Connect only agents you trust, open only what they need, keep backups, and
-> press **Pause** when you're done. [What is checked, and what is not](docs/safety.md).
+> press **Pause** when you're done. With the optional MCP link, the broker in your own Cloudflare account can read the messages. [What is checked, and what is not](docs/safety.md).
 
 ## Start
 
@@ -34,6 +34,8 @@ command, tries it, and saves it. From then on every agent on this PC can use it 
    - **An agent somewhere else:** **Somewhere else > Turn on remote access** puts a small broker into your own Cloudflare
      account. You give the agent an address, it asks to connect, and you give it the one-time code from the window.
      No keys go through the chat. [Step by step, with pictures](docs/remote-access.md).
+   - **An app that takes a link**, such as Claude or ChatGPT: same place, **Turn on the link**. Copy the address into the app and type in
+     the code from the window. [How, and what is different](docs/remote-access.md#or-use-an-mcp-link).
 
 Then ask it for something: *"Make a small preview of every video in my project"* or *"Look at my open Blender scene and tell me
 why the render is dark."*
@@ -71,7 +73,7 @@ The full list: [docs/capabilities.md](docs/capabilities.md).
 - **Pause** stops everything at once. **Undo** takes back the agent's last change in Blender.
 - **Deleting means moving to a trash folder** in the project.
 - **Nothing leaves your PC** unless you set up the optional cloud broker, and then it carries only
-  encrypted messages.
+  encrypted messages. The optional MCP link is the exception: your own broker can read those.
 
 It is a guard rail, not a prison: read [docs/safety.md](docs/safety.md) before you connect an agent you don't trust.
 
@@ -98,7 +100,7 @@ Tests: `python scripts/run_tests.py`. Build the .exe: [docs/setup.md](docs/setup
 
 ## State
 
-Version 0.6, tested on Windows 11 with Blender 5.2 and ComfyUI 0.46. The app is for Windows; the
+Version 0.7, tested on Windows 11 with Blender 5.2 and ComfyUI 0.46. The app is for Windows; the
 command line is plain Python and is meant to run on Linux and macOS too.
 
 | | |

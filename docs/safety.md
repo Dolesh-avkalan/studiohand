@@ -11,6 +11,7 @@ protects you and where that ends.
 | | How |
 |---|---|
 | Who may send commands | a random key made on your PC, plus AES-256-GCM encryption of every message. An altered, old or repeated message is refused |
+| Who may use the MCP link | off until you switch it on. Each app signs in with a one-time code from your window (OAuth with PKCE). Its access lasts an hour and is renewed; a copied old token removes the app. The page shows the address that really gets the sign-in, not the name an app gives itself |
 | Web pages on your PC | the local address accepts no browser requests (any `Origin` is refused) and no foreign host names |
 | What needs you | by default the agent decides when to ask you, in its chat. In Settings you can make the window ask before level B (scene) and C (files, programs); then nothing of that level runs without your click |
 | Which files | only the project folder and folders you opened. Links are followed first, then checked. A folder set to Off wins over an open parent |
@@ -41,6 +42,9 @@ Requests show what will run, not only what the agent says about it.
 - **An agent on this PC is your user account.** If the agent itself may run any command or edit any file, Studiohand can't hold
   it back outside of Studiohand, and it could read the key. Use the agent's own permission settings as well.
 - **The cloud broker sees** your PC's name, when messages pass and how big they are. Not what is in them.
+- **The MCP link is the exception.** Your broker has to open those messages to pass them on. It stores and logs none of them, but
+  whoever controls your Cloudflare account could change that, read along and act as the app. Protect that account with two-factor
+  sign-in, or leave the link off and pair agents instead.
 - **The program is unsigned**, and nobody independent has audited it.
 
 ## If something goes wrong
