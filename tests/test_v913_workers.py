@@ -111,7 +111,7 @@ class Routing(Fake):
         r = self.run_cmd("blenders", {})["result"]["blenders"]
         self.assertTrue(r["main"]["online"] and r["worker"]["online"])
         self.assertEqual((r["main"]["headless"], r["worker"]["headless"]), (False, True))
-        self.assertEqual(r["worker"]["file"], str(self.proj / "shot_worker.blend"))
+        self.assertEqual(r["worker"]["file"], str((self.proj / "shot_worker.blend").resolve()))
 
 
 class ForeignListener(Fake):
@@ -137,9 +137,9 @@ class OneFileOneBlender(Fake):
 
     def test_main_cant_open_or_save_over_the_workers_file(self):
         self.start_worker()
-        out = self.run_cmd("open", {"path": str(self.proj / "shot_worker.blend")})
+        out = self.run_cmd("open", {"path": str((self.proj / "shot_worker.blend").resolve())})
         self.assertIn("open in the other Blender ('worker')", out["error"])
-        out = self.run_cmd("save", {"dest": str(self.proj / "shot_worker.blend"), "overwrite": True})
+        out = self.run_cmd("save", {"dest": str((self.proj / "shot_worker.blend").resolve()), "overwrite": True})
         self.assertIn("open in the other Blender ('worker')", out["error"])
         self.assertEqual(self.run_cmd("open", {"path": str(self.proj / "other.blend")})["status"], "ok")
 
@@ -154,13 +154,13 @@ class OneFileOneBlender(Fake):
         self.start_worker()
         self.run_cmd("status", {}, "worker")               # the gateway notes its file
         self.files[9891] = None                            # the worker froze
-        out = self.run_cmd("open", {"path": str(self.proj / "shot_worker.blend")})
+        out = self.run_cmd("open", {"path": str((self.proj / "shot_worker.blend").resolve())})
         self.assertIn("open in the other Blender", out["error"])
 
     def test_main_restart_onto_the_workers_file_is_refused(self):
         self.start_worker()
         self.files[9890] = None
-        out = self.run_cmd("restart_blender", {"path": str(self.proj / "shot_worker.blend")})
+        out = self.run_cmd("restart_blender", {"path": str((self.proj / "shot_worker.blend").resolve())})
         self.assertIn("open in the other Blender", out["error"])
 
 
@@ -171,7 +171,7 @@ class Processes(Fake):
         argv, kw = self.launched[0]
         self.assertTrue(argv[0].endswith("blender.exe"))      # not the launcher
         self.assertEqual(argv[1], "-b")
-        self.assertEqual(argv[2], str(self.proj / "shot_worker.blend"))
+        self.assertEqual(argv[2], str((self.proj / "shot_worker.blend").resolve()))
         self.assertEqual(argv[3], "--python-expr")
         self.assertIn("headless_serve()", argv[4])
         self.assertEqual(kw["env"]["STUDIOHAND_PORT"], "9891")
@@ -213,7 +213,7 @@ class Processes(Fake):
         out = self.start_worker()
         self.assertEqual(out["status"], "error")
         self.assertIn("not frozen", out["error"])
-        out = self.run_cmd("restart_blender", {"path": str(self.proj / "shot_worker.blend"),
+        out = self.run_cmd("restart_blender", {"path": str((self.proj / "shot_worker.blend").resolve()),
                                                "force": True}, "worker")
         self.assertEqual(out["status"], "ok", out)
         self.assertEqual(len(self.launched), 2)
