@@ -1,5 +1,8 @@
 # Safety
 
+**Studiohand is an open door to your PC, with a lock on it.** Encryption and pairing decide who comes in. What a connected agent does
+inside depends on the agent, and on the programs and folders you open to it.
+
 Studiohand gives a program that can be wrong, or be misled by text it reads, access to your work. This page says what
 protects you and where that ends.
 

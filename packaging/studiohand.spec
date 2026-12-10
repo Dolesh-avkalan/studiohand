@@ -1,4 +1,4 @@
-# PyInstaller: two programs that share one folder. Build with scripts/build_exe.py.
+# PyInstaller: three programs that share one folder. Build with scripts/build_exe.py.
 import os
 root = os.path.abspath(os.path.join(SPECPATH, ".."))
 p = lambda *a: os.path.join(root, *a)
@@ -17,4 +17,7 @@ app_exe = EXE(PYZ(app.pure), app.scripts, exclude_binaries=True, name="Studiohan
               icon=icon, version=version)
 cli_exe = EXE(PYZ(cli.pure), cli.scripts, exclude_binaries=True, name="studiohand-cli", console=True, upx=False,
               icon=icon, version=version)
-COLLECT(app_exe, app.binaries, app.datas, cli_exe, cli.binaries, cli.datas, name="Studiohand", upx=False)
+# the same command line without a console: what Codex and others start as a connected tool opens no terminal
+mcp_exe = EXE(PYZ(cli.pure), cli.scripts, exclude_binaries=True, name="studiohand-mcp", console=False, upx=False,
+              icon=icon, version=version)
+COLLECT(app_exe, app.binaries, app.datas, cli_exe, mcp_exe, cli.binaries, cli.datas, name="Studiohand", upx=False)

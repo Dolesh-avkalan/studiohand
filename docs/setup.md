@@ -45,7 +45,7 @@ a connected tool (MCP) there. This also works when the app keeps its agent's com
 - In Codex the entry also says: don't ask for every Studiohand command. Change `default_tools_approval_mode` there if you want it to.
 - Through this way the agent reaches Studiohand only. It can't read or write other files on the PC, or start other programs, beyond
   what Studiohand itself allows.
-- Another app that takes MCP tools: command `studiohand-cli.exe` in the install folder, argument `mcp`.
+- Another app that takes MCP tools: command `studiohand-mcp.exe` in the install folder, argument `mcp`.
 
 ## An agent on another computer
 

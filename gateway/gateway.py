@@ -623,7 +623,8 @@ def _launch_blender(cfg, blend=None):
     kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
           "stderr": subprocess.DEVNULL, "close_fds": True}
     if os.name == "nt":
-        kw["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0x8)
+        # a hidden console, not none: console tools the program starts use it instead of opening their own
+        kw["creationflags"] = (getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
                                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200))
     else:
         kw["start_new_session"] = True
@@ -1299,7 +1300,8 @@ def cmd_app(cfg, payload, proj):
               "stderr": subprocess.DEVNULL, "close_fds": True,
               "cwd": cwd or os.path.dirname(exe)}
         if os.name == "nt":
-            kw["creationflags"] = (getattr(subprocess, "DETACHED_PROCESS", 0x8)
+            # a hidden console, not none: console tools the program starts use it instead of opening their own
+            kw["creationflags"] = (getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
                                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200))
         else:
             kw["start_new_session"] = True
@@ -2176,4 +2178,4 @@ def _handle(cfg, cmd, cmd_id):
     return out, tier
 
 
-GATEWAY_VERSION = "0.6.0"
+GATEWAY_VERSION = "0.6.1"

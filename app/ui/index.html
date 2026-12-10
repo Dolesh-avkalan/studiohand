@@ -1892,7 +1892,7 @@ dialog::backdrop {
         row._name = el("p", "item-title grow");
         row._status = el("span", "status");
         row._button = button("", control => {
-            const add = !row._item.added;
+            const add = !row._item.added || row._item.old;
             void perform(control, $("agent-apps-error"), "agent_app", [app.id, add], {
                 success: () => {
                     text($("agent-apps-note"), add
@@ -1909,8 +1909,9 @@ dialog::backdrop {
 
     function updateAgentApp(row, app) {
         text(row._name, app.name);
-        status(row._status, app.added ? "Added" : "Not added", app.added ? "good" : "neutral");
-        text(row._button, app.added ? "Remove" : `Add to ${app.name}`);
+        status(row._status, app.old ? "Update needed" : app.added ? "Added" : "Not added",
+            app.old ? "attention" : app.added ? "good" : "neutral");
+        text(row._button, app.old ? "Update" : app.added ? "Remove" : `Add to ${app.name}`);
     }
 
     async function loadAgentApps() {
@@ -4073,7 +4074,7 @@ dialog::backdrop {
             },
 
             async agent_app(id, on) {
-                state.agentApps.find(app => app.id === id).added = on;
+                Object.assign(state.agentApps.find(app => app.id === id), { added: on, old: false });
                 return ok();
             },
 

@@ -124,7 +124,10 @@ class Apps(unittest.TestCase):
         agentapps.add("codex")      # twice: still one entry
         t = tomllib.loads(f.read_text(encoding="utf-8"))["mcp_servers"]
         self.assertEqual((t["studiohand"]["args"][-1], t["other"]["command"]), ("mcp", "a"))
-        self.assertEqual(agentapps.state(), [{"id": "codex", "name": "Codex", "added": True}, {"id": "cursor", "name": "Cursor", "added": False}])
+        self.assertEqual(agentapps.state(), [{"id": "codex", "name": "Codex", "added": True, "old": False},
+                                             {"id": "cursor", "name": "Cursor", "added": False, "old": False}])
+        with mock.patch.object(agentapps, "command", lambda: ["new.exe", "mcp"]):
+            self.assertTrue(agentapps.state()[0]["old"])
         agentapps.remove("codex")
         self.assertEqual(f.read_text(), before)
 

@@ -519,7 +519,8 @@ class Service:
             cfg = {**self.cfg, "addon_port": self.worker_port, "_main_port": self.addon_port, "_blender": "worker"}
             gw.cmd_worker(cfg, "worker", {})
         elif pid in self.cfg["apps"] and pid not in self.cfg["app_console"]:
-            subprocess.Popen([self.cfg["apps"][pid]], cwd=os.path.dirname(self.cfg["apps"][pid]), close_fds=True)
+            subprocess.Popen([self.cfg["apps"][pid]], cwd=os.path.dirname(self.cfg["apps"][pid]), close_fds=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **gw.HIDDEN)
         else:
             raise ValueError("this program can't be started from here")
 

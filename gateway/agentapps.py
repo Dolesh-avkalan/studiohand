@@ -17,7 +17,7 @@ START, END = "# Studiohand: added by its Connect window", "# Studiohand: end"
 
 def command():
     if getattr(sys, "frozen", False):
-        return [str(Path(sys.executable).parent / "studiohand-cli.exe"), "mcp"]
+        return [str(Path(sys.executable).parent / "studiohand-mcp.exe"), "mcp"]
     return [sys.executable, str(Path(__file__).resolve().parent.parent / "client" / "client.py"), "mcp"]
 
 
@@ -62,7 +62,8 @@ def state():
                 mine = _servers(path, _read(path)).get(NAME)
             except (ValueError, OSError):
                 mine = None
-            out.append({"id": key, "name": label, "added": mine is not None})
+            now = isinstance(mine, dict) and [mine.get("command"), *(mine.get("args") or [])] == command()
+            out.append({"id": key, "name": label, "added": mine is not None, "old": mine is not None and not now})
     return out
 
 

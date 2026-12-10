@@ -16,6 +16,13 @@ in the cloud. You choose the programs, you see what happens, and you can pause i
 command, tries it, and saves it. From then on every agent on this PC can use it in one line.
 [How that works](docs/add-a-tool.md#ask-your-agent-for-a-feature).
 
+> [!WARNING]
+> **Studiohand is an open door to your PC. Use it carefully.**
+> Messages are encrypted and only agents you connect can use it, but encryption protects the way in, not what a connected agent does.
+> A connected agent can run the programs you add and change files in the folders you open. If you press **Allow scripts** for a
+> program, it can do anything you can do on this PC. Connect only agents you trust, open only what they need, keep backups, and
+> press **Pause** when you're done. [What is checked, and what is not](docs/safety.md).
+
 ## Start
 
 1. Download `Studiohand-Setup.exe` from the [releases page](https://github.com/Dolesh-avkalan/studiohand/releases/latest) and open it. No administrator rights.
