@@ -41,16 +41,21 @@ def close_running(target):
 
 
 def swap(new, target, old):
-    """Put the new folder in place of the old one; Windows may hold it for a moment after the program closed."""
-    for n in range(30):
+    """Change what is in the folder, not the folder itself: a program that was started from
+    Studiohand (Blender) may hold the folder for as long as it is open. All or nothing."""
+    target.mkdir(exist_ok=True)
+    for n in range(30):         # Windows may hold a file for a moment after the program closed
+        old.mkdir(exist_ok=True)
+        done = []
         try:
-            if target.exists():
-                target.rename(old)
-            new.rename(target)
+            for source, dest in ((target, old), (new, target)):
+                for item in list(source.iterdir()):
+                    item.rename(dest / item.name)
+                    done.append((item, dest / item.name))
             return True
         except OSError:
-            if old.exists() and not target.exists():
-                old.rename(target)
+            for before, after in reversed(done):
+                after.rename(before)
             time.sleep(0.5)
     return False
 
@@ -72,10 +77,11 @@ def main():
         return None
     if not swap(new, target, old):
         shutil.rmtree(new, ignore_errors=True)
-        say(f"Windows is still using the folder {target}. Close any window that shows it, "
+        say(f"Another program is using files in {target}. Restart the PC, "
             "then run this setup again. Nothing was changed.", 0x30)
         sys.exit(1)
     shutil.rmtree(old, ignore_errors=True)
+    shutil.rmtree(new, ignore_errors=True)
     exe = target / "Studiohand.exe"
     if "--no-shortcut" not in sys.argv:
         powershell("$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Programs')"

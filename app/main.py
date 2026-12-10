@@ -158,6 +158,7 @@ def main():
         ctypes.windll.user32.MessageBoxW(None, "Studiohand is already open.", "Studiohand", 0x40)
         return
     service = Service()
+    os.chdir(service.settings.home)     # programs started from here would hold on to the install folder
     setup_steps.refresh_addons()
     service.start()
     if args.headless:
