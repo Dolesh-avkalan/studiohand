@@ -4,10 +4,13 @@
   agent -> local server (127.0.0.1) or cloud broker -> Service.on_envelope -> gateway.handle
 """
 
+import collections
 import json
 import os
 import re
+import select
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -63,6 +66,38 @@ def jobs_home(settings):
         shutil.copytree(ROOT / "jobs", d, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("*.md", "__pycache__"))
     return d
+
+
+class Outbox:
+    """Answers from the working threads for the one thread that writes them; the bell wakes it up."""
+    def __init__(self):
+        self._q = collections.deque()
+        self.bell, self._ring = socket.socketpair()
+        self._ring.setblocking(False)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.bell.close()
+        self._ring.close()
+
+    def empty(self):
+        return not self._q
+
+    def put(self, message):
+        self._q.append(message)
+        try:
+            self._ring.send(b"x")
+        except OSError:         # rung already, or the connection is over: the broker tells the agent
+            pass
+
+    def take(self):
+        """One message at a time, so reading goes on between the parts of a long answer."""
+        if select.select([self.bell], [], [], 0)[0]:
+            self.bell.recv(4096)
+        if self._q:
+            yield self._q.popleft()
 
 
 class Service:
@@ -297,18 +332,9 @@ class Service:
                                                  timeout=10, skip_utf8_validation=True)
                 self._ws_conn = ws
                 self.broker.update(state="online", error=None)
-                backoff, send_lock = 1, threading.Lock()
-                while gen == self._broker_gen:
-                    ws.settimeout(25)
-                    try:
-                        raw = ws.recv()
-                    except websocket.WebSocketTimeoutException:
-                        with send_lock:
-                            ws.ping()
-                        continue
-                    if not raw:
-                        raise ConnectionError("closed by the broker")
-                    threading.Thread(target=self._broker_one, args=(ws, send_lock, raw), daemon=True).start()
+                backoff = 1
+                with Outbox() as out:
+                    self._broker_talk(gen, ws, out)
             except Exception as e:      # noqa: BLE001 - any failure: say so, wait, reconnect
                 if gen != self._broker_gen:
                     return
@@ -319,7 +345,33 @@ class Service:
                 self._stop.wait(backoff)
                 backoff = min(backoff * 2, 30)
 
-    def _broker_one(self, ws, lock, raw):
+    def _broker_talk(self, gen, ws, out):
+        """Only this thread touches the socket: reading and writing one TLS connection at the same time breaks it."""
+        import websocket
+        quiet = time.monotonic()
+        while gen == self._broker_gen:
+            waiting = ws.sock.pending() if hasattr(ws.sock, "pending") else 0
+            if not waiting and out.empty():
+                waiting = ws.sock in select.select([ws.sock, out.bell], [], [], 25)[0]
+            for message in out.take():
+                ws.settimeout(60)
+                ws.send(message)
+                quiet = time.monotonic()
+            if waiting:
+                ws.settimeout(0.2)      # often only TLS housekeeping; a message that is not complete yet goes on next time
+                try:
+                    raw = ws.recv()
+                except websocket.WebSocketTimeoutException:
+                    continue
+                if not raw:
+                    raise ConnectionError("closed by the broker")
+                threading.Thread(target=self._broker_one, args=(out, raw), daemon=True).start()
+            elif time.monotonic() - quiet > 20:
+                ws.settimeout(60)
+                ws.ping()
+                quiet = time.monotonic()
+
+    def _broker_one(self, out, raw):
         mid = None
         try:
             m = json.loads(raw)
@@ -331,15 +383,10 @@ class Service:
             print(f"[studiohand] refused a message: {type(e).__name__}", file=sys.stderr)
             reply = json.dumps({"status": "error", "error": "message refused: this agent was removed, or the clock of one "
                                                            "computer is wrong. Ask the person, then pair again"})
-        try:
-            while len(reply) > PART:        # only web answers get this long
-                with lock:
-                    ws.send(json.dumps({"id": mid, "part": reply[:PART]}))
-                reply = reply[PART:]
-            with lock:
-                ws.send(json.dumps({"id": mid, "body": reply}))
-        except Exception:       # noqa: BLE001 - the loop notices and reconnects
-            pass
+        while len(reply) > PART:        # only web answers get this long
+            out.put(json.dumps({"id": mid, "part": reply[:PART]}))
+            reply = reply[PART:]
+        out.put(json.dumps({"id": mid, "body": reply}))
 
     # ---- what is there right now ----
     def _probe_loop(self):

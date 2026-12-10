@@ -5,8 +5,10 @@ import base64
 import hashlib
 import json
 import re
+import socket
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -237,6 +239,44 @@ class Link(unittest.TestCase):
             self.assertNotIn(secret, json.dumps(call("doctor", tool="studiohand_look")))
         self.s.pause(True)
         self.assertIn("paused", json.dumps(call("folder")))
+
+    def test_one_thread_owns_the_connection(self):
+        """Reading and writing one TLS connection at the same time broke it: ChatGPT could not register."""
+        here, there = socket.socketpair()
+        self.addCleanup(here.close)
+        used, sent = set(), []
+
+        class Line:
+            sock = here
+
+            def settimeout(self, _):
+                used.add(threading.get_ident())
+
+            def send(self, message):
+                used.add(threading.get_ident())
+                sent.append(json.loads(message))
+
+            def recv(self):
+                used.add(threading.get_ident())
+                n = here.recv(1)
+                return json.dumps({"id": n[0], "web": {"method": "GET", "path": "/.well-known/oauth-authorization-server"}}) if n else ""
+
+        def run():
+            with service.Outbox() as out, self.assertRaises(ConnectionError):
+                self.s._broker_talk(self.s._broker_gen, Line(), out)
+        t = threading.Thread(target=run)
+        t.start()
+        with mock.patch.object(service, "PART", 200):
+            there.sendall(bytes(range(40)))
+            end = time.time() + 10
+            while sum("body" in m for m in sent) < 40 and time.time() < end:
+                time.sleep(0.01)
+        there.close()
+        t.join(10)
+        self.assertEqual(used, {t.ident})
+        for n in range(40):
+            whole = "".join(m.get("part") or m["body"] for m in sent if m["id"] == n)
+            self.assertEqual(json.loads(whole)["status"], 200)
 
     def test_long_work_is_answered_in_parts(self):
         _, t = self.connect()

@@ -175,7 +175,7 @@ class WebLink:
     # ---- sign-in ----
     def _register(self, m):
         uris = m.get("redirect_uris")
-        if not isinstance(uris, list) or not 1 <= len(uris) <= 5 or \
+        if not isinstance(uris, list) or not 1 <= len(uris) <= 10 or \
                 not all(isinstance(u, str) and len(u) <= 500 and host_of(u) for u in uris):
             raise Refused("invalid_redirect_uri", "redirect_uris must be https, or http on this computer")
         name = "".join(c for c in str(m.get("client_name") or "") if c.isascii() and c.isprintable())[:40].strip()
