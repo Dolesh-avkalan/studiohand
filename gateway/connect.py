@@ -34,8 +34,9 @@ Project files live in {d['workspace']}."""
     return f"""PRIVATE: this text contains the keys to my PC. Never show, publish or commit it.
 
 You can work in the production programs on my PC: Blender, ComfyUI and others ({d['gateway_name']}), through Studiohand.
-1. Get the Studiohand source (it needs Python 3.10 or newer) and run: pip install cryptography
-2. Save this as studiohand.json in your working folder, and keep it out of git:
+1. Unzip the Studiohand agent kit you were given, or get the source. In its folder (Python 3.10 or newer):
+   pip install cryptography
+2. Save this as studiohand.json in the same folder, and keep it out of git:
 
 {conn}
 

@@ -38,6 +38,19 @@ def version_file():
     return f
 
 
+def agent_kit():
+    """The command line alone, for an agent on another computer. Plain Python, no keys."""
+    kit = DIST / "Studiohand-agent-kit.zip"
+    with zipfile.ZipFile(kit, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for name in ("client", "workflows", "templates", "docs", "relay_crypto.py", "AGENTS.md", "LICENSE"):
+            path = ROOT / name
+            for f in [path] if path.is_file() else sorted(path.rglob("*")):
+                if f.is_file() and "__pycache__" not in f.parts:
+                    z.write(f, Path("studiohand") / f.relative_to(ROOT))
+        z.writestr("studiohand/requirements.txt", "cryptography>=43\n")
+    return kit
+
+
 def main():
     if os.name != "nt":
         raise SystemExit("the .exe is built on Windows")
@@ -57,7 +70,7 @@ def main():
                 "--icon", PACK / "studiohand.ico", "--version-file", v, "--add-data", f"{inner}{os.pathsep}.",
                 PACK / "setup_main.py")
     shutil.copy(inner, DIST / f"Studiohand-{VERSION}-portable.zip")
-    for f in (DIST / "Studiohand-Setup.exe", DIST / f"Studiohand-{VERSION}-portable.zip"):
+    for f in (DIST / "Studiohand-Setup.exe", DIST / f"Studiohand-{VERSION}-portable.zip", agent_kit()):
         f.with_name(f.name + ".sha256").write_text(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n")
         print(f"{f.name}: {f.stat().st_size / 1e6:.1f} MB")
 

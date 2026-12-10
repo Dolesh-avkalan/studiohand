@@ -40,17 +40,16 @@ so long renders and experiments don't touch your open scene.
 An agent on this PC needs nothing more. For one elsewhere, a small broker passes encrypted messages. It runs in
 your own Cloudflare account (the free plan was enough for one PC; check the current limits).
 
-With [Node.js](https://nodejs.org) installed, inside the `cloudflare` folder:
+With [Node.js](https://nodejs.org) installed, in the source folder:
 
 ```
-npx wrangler login
-npx wrangler deploy
-npx wrangler secret put AUTH_TOKEN
+powershell -ExecutionPolicy Bypass -File cloudflare\setup-broker.ps1
 ```
 
-1. `deploy` prints an address. Put it in Settings > **Cloud broker**.
-2. For `AUTH_TOKEN` paste the value of `relay_auth` from `%APPDATA%\Studiohand\config.json`.
-3. **Connect an agent** then shows a second text for other computers. It contains your keys: treat it like a password.
+1. Your browser opens: allow the sign-in. The script puts the broker on your account and gives it this PC's key.
+2. It ends with an address. Put it in Settings > **Broker address**.
+3. Give the agent `Studiohand-agent-kit.zip` from the releases page.
+4. **Connect an agent** then shows a second text for other computers. It contains your keys: treat it like a password.
 
 ## Several PCs
 
