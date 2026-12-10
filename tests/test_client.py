@@ -93,7 +93,7 @@ class Sandbox(unittest.TestCase):
         for error in (TimeoutError("timed out"), PermissionError(13, "not permitted")):
             r = self.run_with(error)
             self.assertTrue(r.get("sandbox"), error)
-            self.assertIn("outside", r["error"])
+            self.assertIn("Connect an agent", r["error"])
         r = self.run_with(ConnectionRefusedError("refused"))
         self.assertNotIn("sandbox", r)
         self.assertIn("Is the app open", r["error"])

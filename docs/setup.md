@@ -35,6 +35,17 @@ means allowing whatever the script does.
 Settings > **Background Blender** starts a second Blender without a window. The agent uses it with `--blender worker`,
 so long renders and experiments don't touch your open scene.
 
+## Codex, Claude or Cursor on this PC
+
+Press **Connect an agent** > **On this PC** > **Add to Codex** (or Claude, Cursor), then restart that app. Studiohand becomes
+a connected tool (MCP) there. This also works when the app keeps its agent's commands in a sandbox, as Codex does.
+
+- The button writes one entry into the app's own settings file and keeps the old file next to it. **Remove** takes it out.
+- In Codex the entry also says: don't ask for every Studiohand command. Change `default_tools_approval_mode` there if you want it to.
+- Through this way the agent reaches Studiohand only. It can't read or write other files on the PC, or start other programs, beyond
+  what Studiohand itself allows.
+- Another app that takes MCP tools: command `studiohand-cli.exe` in the install folder, argument `mcp`.
+
 ## An agent on another computer
 
 An agent on this PC needs nothing more. For one elsewhere, a small broker passes encrypted messages. It runs in
@@ -71,7 +82,7 @@ The setup file, a portable zip and their checksums land in `dist`.
 
 | | |
 |---|---|
-| Codex or another agent on this PC "can't reach" Studiohand | its sandbox blocks the network or Studiohand's files. Tell it: *"Run the Studiohand command outside your sandbox"*, then allow it |
+| Codex or another agent on this PC "can't reach" Studiohand | its sandbox blocks the network or Studiohand's files. Use **Connect an agent** > **Add to Codex** instead of the text |
 | "Reopen Blender" stays | press **Set up** again, then close and open Blender. Still there: Edit > Preferences > Add-ons, tick Studiohand |
 | "port 9870 is in use" | another program has it: change `local_port` in the settings file |
 | ComfyUI "Not open", but it is | it uses another port: change the address in Settings |

@@ -15,6 +15,7 @@ from pathlib import Path
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 sys.path[:0] = [str(ROOT), str(ROOT / "gateway")]
 
+import agentapps  # noqa: E402
 import connect  # noqa: E402
 import probe  # noqa: E402
 import remote  # noqa: E402
@@ -113,6 +114,12 @@ class Api:
 
     def connect_text(self, remote=False):
         return self._try(lambda: {"text": connect.text(self._s.settings, bool(remote))})
+
+    def agent_apps(self):
+        return self._try(lambda: {"apps": agentapps.state()})
+
+    def agent_app(self, key, on):
+        return self._try(agentapps.add if on else agentapps.remove, str(key))
 
     def open_pairing(self):
         return self._try(self._s.pairing.open)

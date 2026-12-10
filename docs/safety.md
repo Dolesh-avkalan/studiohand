@@ -16,6 +16,7 @@ protects you and where that ends.
 | Scripts in Blender | the code is parsed and refused if it uses files, processes, the network, other modules or Python's inner parts |
 | Programs | only those in your list. Command shells and script hosts can't be added. Paths in the arguments must be inside open folders |
 | ComfyUI | only on this PC; nodes that cost money and file paths outside the project are refused |
+| An AI app's connected tool (MCP) | it runs outside that app's sandbox, so each call is a child program that can open one temporary folder only: no other files, programs or network addresses |
 | Your work | unsaved changes are kept before anything closes a file; each change is one undo step; deleting moves to a trash folder |
 
 Requests show what will run, not only what the agent says about it.

@@ -1177,6 +1177,14 @@ dialog::backdrop {
             <button id="where-remote" type="button" aria-pressed="false">Somewhere else
                 <span class="muted small">Another computer or the cloud</span></button>
         </div>
+        <section id="agent-apps" class="stack" aria-labelledby="agent-apps-title">
+            <h3 id="agent-apps-title">Add it to your app</h3>
+            <p class="muted small">Puts Studiohand into the app's own settings. The app then uses it without a question
+                for every command; the agent asks you in the chat when it matters.</p>
+            <div id="agent-apps-list"></div>
+            <p id="agent-apps-note" class="small" role="status"></p>
+            <p id="agent-apps-error" class="error" role="alert"></p>
+        </section>
         <section id="remote-setup" class="stack" aria-label="Remote access" hidden>
             <p id="remote-text"></p>
             <ul id="remote-steps" class="setup-steps"></ul>
@@ -1854,7 +1862,46 @@ dialog::backdrop {
 
     /* Connect an agent: on this PC, or somewhere else through the person's own broker. */
 
+    function createAgentApp(app) {
+        const row = el("div", "item row");
+        row._name = el("p", "item-title grow");
+        row._status = el("span", "status");
+        row._button = button("", control => {
+            const add = !row._item.added;
+            void perform(control, $("agent-apps-error"), "agent_app", [app.id, add], {
+                success: () => {
+                    text($("agent-apps-note"), add
+                        ? `Added. Close ${app.name} completely, open it again and start a new chat. ` +
+                          "Then ask: \"Use Studiohand and tell me what is open in Blender.\""
+                        : `Removed. ${app.name} forgets it after a restart.`);
+                    void loadAgentApps();
+                }
+            });
+        });
+        row.append(row._name, row._status, row._button);
+        return row;
+    }
+
+    function updateAgentApp(row, app) {
+        text(row._name, app.name);
+        status(row._status, app.added ? "Added" : "Not added", app.added ? "good" : "neutral");
+        text(row._button, app.added ? "Remove" : `Add to ${app.name}`);
+    }
+
+    async function loadAgentApps() {
+        try {
+            const apps = (await call("agent_apps")).apps;
+            $("agent-apps").dataset.any = String(apps.length > 0);
+            reconcile($("agent-apps-list"), apps, app => app.id, createAgentApp, updateAgentApp, "");
+            $("agent-apps").hidden = !apps.length || !!$("connection-texts")._remote;
+        } catch (err) {
+            showError($("agent-apps-error"), safeError(err));
+        }
+    }
+
     function chooseWhere(remote) {
+        $("agent-apps").hidden = remote || $("agent-apps").dataset.any !== "true";
+        text($("agent-apps-note"), "");
         const container = $("connection-texts");
         container._remote = remote;
         $("where-here").setAttribute("aria-pressed", String(!remote));
@@ -1914,6 +1961,7 @@ dialog::backdrop {
         void perform($("connect-button"), $("topbar-error"), "open_pairing");
         $("connect-dialog").showModal();
         chooseWhere(remote);
+        void loadAgentApps();
     }
 
     function renderPCs(s) {
@@ -3091,8 +3139,8 @@ dialog::backdrop {
             description: "It only holds your address. Any agent that can run commands works, such as Claude Code or Codex."
         } : {
             remote: false,
-            title: "Give this to your agent",
-            description: "For an agent on this PC that can run commands, such as Claude Code or Codex."
+            title: "Another agent on this PC",
+            description: "Give this text to any agent that can run commands, such as Claude Code."
         }];
 
         if (container._remote && !brokerURL) {
@@ -3509,6 +3557,7 @@ dialog::backdrop {
                 latency_ms: 42,
                 error: null
             },
+            agentApps: [{ id: "codex", name: "Codex", added: false }, { id: "cursor", name: "Cursor", added: true }],
             remote: { running: false, steps: [], question: null },
             pairing: { open_s: 600, requests: params.get("pair") !== "1" ? [] : [
                 { id: "r1", name: "Claude Code", code: "K7QM-4XHP-9TRA", expires_s: 590 }
@@ -3936,6 +3985,15 @@ dialog::backdrop {
 
                 addActivity(project, "Undid the latest scene change", "undo");
 
+                return ok();
+            },
+
+            async agent_apps() {
+                return ok({ apps: state.agentApps.map(app => ({ ...app })) });
+            },
+
+            async agent_app(id, on) {
+                state.agentApps.find(app => app.id === id).added = on;
                 return ok();
             },
 

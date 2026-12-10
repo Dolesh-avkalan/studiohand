@@ -46,6 +46,7 @@ ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 sys.path[:0] = [str(ROOT / "client"), str(ROOT)]
 import projectfiles as pf  # noqa: E402  (sibling module, stdlib only)
 import capabilities as caps  # noqa: E402  (sibling module: the capability registry)
+import mcpserver  # noqa: E402  (`mcp`: Studiohand as a connected tool)
 import comfycli  # noqa: E402  (`comfy`: ComfyUI on the PC)
 
 DEFAULT_TIMEOUT = 180
@@ -80,7 +81,9 @@ def load_config(path=None):
             pass
         except PermissionError:
             raise SystemExit(SANDBOX.replace("blocks the network", "may not read Studiohand's settings")) from None
-        for f in [path] if path else ["studiohand.json", settings_home() / "config.json", settings_home() / "agent.json"]:
+        # started by an app for an agent: a file the agent sent must not choose where this connects
+        here = [] if os.environ.get("STUDIOHAND_FENCE") else ["studiohand.json"]
+        for f in [path] if path else [*here, settings_home() / "config.json", settings_home() / "agent.json"]:
             if Path(f).is_file():
                 try:
                     cfg = json.loads(Path(f).read_text(encoding="utf-8-sig"))
@@ -116,8 +119,8 @@ def _routes(cfg, pc):
 
 
 SANDBOX = ("your own sandbox blocks the network, so this command can't reach Studiohand. Studiohand itself may be fine: "
-           "don't restart it or look for another way. Ask the person to let you run the Studiohand command outside "
-           "your sandbox (or with network access), then run the same command again")
+           "don't restart it. Tell the person: in the Studiohand window press Connect an agent > On this PC > Add to Codex "
+           "(or their app), then restart the app. Or let this command run outside your sandbox")
 
 
 class Blocked(RuntimeError):
@@ -570,11 +573,21 @@ def _slug(name):
 
 
 def run(args):
+    fenced = os.environ.get("STUDIOHAND_FENCE")
+    if fenced and (getattr(args, "config", None) or args.command in mcpserver.NEVER):
+        raise SystemExit("not available here")
+    if fenced and args.command == "capabilities":
+        mcpserver.fence(fenced)
     if args.command == "capabilities":
         return run_capabilities(args)
     if args.command == "pair":
         return run_pair(args)
+    if args.command == "mcp":
+        sys.stdin.reconfigure(encoding="utf-8")
+        return mcpserver.Server().serve(sys.stdin)
     cfg = load_config(getattr(args, "config", None))
+    if fenced:
+        mcpserver.fence(fenced)
     try:
         return _run(args, cfg)
     except RuntimeError as e:
@@ -1268,6 +1281,8 @@ def run_transfer(cfg, args, project):
     timeout = getattr(args, "timeout", None) or DEFAULT_TIMEOUT
     if args.command == "put":
         src = Path(args.local)
+        if os.environ.get("STUDIOHAND_FENCE") and src.is_absolute():
+            raise SystemExit("only files passed in `files` can be sent from here")
         if not src.is_file():
             raise SystemExit(f"no such file: {src}")
         data = src.read_bytes()
@@ -1766,6 +1781,7 @@ def build_parser():
     p.add_argument("url", nargs="?", default=None, help="the address the person gave you")
     p.add_argument("--name", default="An agent", help="your name, shown to the person, e.g. \"Claude Code\"")
     p.add_argument("--code", default=None, help="the code from the Studiohand window")
+    sub.add_parser("mcp", parents=[common], help="run as a connected tool (MCP) for Codex, Claude, Cursor: they start it")
     sub.add_parser("pcs", parents=[common],
                    help="list the PCs (gateways) connected")
 

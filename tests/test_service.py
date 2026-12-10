@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -168,6 +169,19 @@ class Chain(unittest.TestCase):
         self.assertNotIn("window", self.send("job", {"script": "nope"}).get("error") or "")
         self.assertLess(time.time() - t, 5)
         self.assertEqual(self.s.approvals.pending(), [])
+
+    def test_through_the_connected_tool(self):
+        import io
+        import mcpserver
+        out = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, {"STUDIOHAND_HOME": str(self.s.settings.home)}):
+            server = mcpserver.Server(out)
+            for args, files in ((["project", "list"], {}), (["put", "note.txt", "--dest", "@/ai/", "--project", "demo"], {"note.txt": "hi"})):
+                server.handle({"id": 1, "method": "tools/call", "params": {
+                    "name": "studiohand", "arguments": {"args": args, "files": files}}})
+                r = json.loads(out.getvalue().splitlines()[-1])["result"]
+                self.assertFalse(r["isError"], r)
+        self.assertEqual((self.ws / "demo/ai/note.txt").read_text(), "hi")
 
     def test_a_job_asks_once_per_version(self):
         jobs = Path(self.s.cfg["jobs_dir"])
