@@ -40,20 +40,17 @@ so long renders and experiments don't touch your open scene.
 An agent on this PC needs nothing more. For one elsewhere, a small broker passes encrypted messages. It runs in
 your own Cloudflare account (the free plan was enough for one PC; check the current limits).
 
-With [Node.js](https://nodejs.org) installed, in the source folder:
-
-```
-powershell -ExecutionPolicy Bypass -File cloudflare\setup-broker.ps1
-```
-
-1. Your browser opens: allow the sign-in. The script puts the broker on your account and gives it this PC's key.
-2. It ends with an address. Put it in Settings > **Broker address**.
-3. Press **Connect an agent** and give the agent the text for another computer. It holds only the address, no keys.
-4. The agent asks to connect and the window shows a code. Copy it to the agent.
+1. Press **Connect an agent** > **Somewhere else** > **Turn on remote access**. Your browser opens: sign in, or make an
+   account, and press Allow. The first time, this downloads Cloudflare's tool, and Node.js if this PC has none.
+2. Give the agent the text that appears. It holds only the address, no keys.
+3. The agent asks to connect and the window shows a code. Copy it to the agent.
 
 The code works once and ends after 10 minutes. Each agent gets its own key; **Agents elsewhere** lists them, and **Remove** cuts one off.
 An agent works on the PC it was paired with. One whose computer is wiped after each session has to pair again.
-From the source: run `python scripts/build_exe.py --kit` before the script; it makes the command line that the broker hands to agents.
+The address also serves the instructions and the command line for agents: anyone who knows it can download those, they hold no keys.
+**Make new keys** updates the broker by itself. **Turn off remote access** disconnects this PC; the broker stays on your
+account until you delete `studiohand-broker` in Cloudflare.
+From the source: run `python scripts/build_exe.py --kit` once first. Without the window, `cloudflare\setup-broker.ps1` does the same.
 
 ## Several PCs
 

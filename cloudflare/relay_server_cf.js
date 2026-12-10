@@ -15,7 +15,7 @@
 // Several PCs connect by name; /cmd without a name goes to the primary PC. Each PC checks the
 // target again inside the encrypted message, so a wrong route can't run anything.
 
-const VERSION = 5;
+const VERSION = 6;
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 export default {

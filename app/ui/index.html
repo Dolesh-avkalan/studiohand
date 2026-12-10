@@ -890,6 +890,29 @@ dialog::backdrop {
         scroll-behavior: auto !important;
     }
 }
+.choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+.choices button {
+    display: grid;
+    gap: 2px;
+    padding: 12px 14px;
+    text-align: left;
+    height: auto;
+    white-space: normal;
+}
+
+.choices button span {
+    font-weight: 400;
+}
+
+.choices button[aria-pressed="true"] {
+    border-color: var(--brass);
+}
+
 .pair-code {
     font-family: var(--mono, Consolas, monospace);
     font-size: 28px;
@@ -1101,7 +1124,7 @@ dialog::backdrop {
                     <button id="save-broker-url">Save</button>
                 </div>
                 <p class="muted small">
-                    Leave empty to allow connections on this PC only.
+                    Filled in by Connect an agent > Somewhere else. Empty: this PC only.
                 </p>
                 <p id="broker-setting-error" class="error" role="alert"></p>
             </div>
@@ -1143,15 +1166,35 @@ dialog::backdrop {
     <header class="dialog-header">
         <div class="stack">
             <h2 id="connect-title">Connect an agent</h2>
-            <p class="muted">Give the text to your AI agent.</p>
+            <p class="muted">Where is your agent?</p>
         </div>
         <button id="close-connect" class="quiet">Close</button>
     </header>
     <div class="dialog-body">
+        <div class="choices" role="group" aria-labelledby="connect-title">
+            <button id="where-here" type="button" aria-pressed="true">On this PC
+                <span class="muted small">Fastest, nothing to set up</span></button>
+            <button id="where-remote" type="button" aria-pressed="false">Somewhere else
+                <span class="muted small">Another computer or the cloud</span></button>
+        </div>
+        <section id="remote-setup" class="stack" aria-label="Remote access" hidden>
+            <p id="remote-text"></p>
+            <ul id="remote-steps" class="setup-steps"></ul>
+            <div id="remote-question" class="stack" role="alert" hidden>
+                <p id="remote-question-text"></p>
+                <div id="remote-choices" class="row"></div>
+            </div>
+            <div class="row">
+                <button id="remote-on" class="primary">Turn on remote access</button>
+                <button id="remote-stop" class="quiet">Stop</button>
+            </div>
+            <p id="remote-error" class="error" role="alert"></p>
+        </section>
         <div id="connection-texts" class="stack" style="gap:18px"></div>
         <section id="pair-section" aria-label="Agents asking to connect">
             <div id="pair-list"></div>
             <p id="pair-status" class="muted" role="status"></p>
+            <button id="remote-off" class="quiet">Turn off remote access</button>
         </section>
     </div>
 </dialog>
@@ -1754,10 +1797,9 @@ dialog::backdrop {
             line._joined = `${fresh.name} is connected.`;
         }
         line.hidden = requests.length > 0;
-        text(line, line._joined || (!s.broker.url
-            ? "For an agent on another computer, set up remote access first (Connection settings)."
-            : s.pairing.open_s
-                ? "Waiting for an agent on another computer to ask. Its code appears here."
+        text(line, line._joined || (
+            s.pairing.open_s
+                ? "2. Wait for your agent to ask. A code appears here: copy it to the agent."
                 : "Closed for new agents. Close this panel and open it again."));
 
         const unseen = requests.filter(r => !shownRequests.has(r.id));
@@ -1765,7 +1807,9 @@ dialog::backdrop {
             unseen.forEach(r => shownRequests.add(r.id));
             line._joined = "";
             if (!$("connect-dialog").open) {
-                openConnect();
+                openConnect(true);
+            } else if (!$("connection-texts")._remote) {
+                chooseWhere(true);
             }
             $("pair-section").scrollIntoView({ block: "end" });
         }
@@ -1808,11 +1852,68 @@ dialog::backdrop {
         reconcile($("agents-list"), s.agents, a => a.id, createAgent, updateAgent, "None connected.");
     }
 
-    function openConnect() {
+    /* Connect an agent: on this PC, or somewhere else through the person's own broker. */
+
+    function chooseWhere(remote) {
+        const container = $("connection-texts");
+        container._remote = remote;
+        $("where-here").setAttribute("aria-pressed", String(!remote));
+        $("where-remote").setAttribute("aria-pressed", String(remote));
+        if (snapshot) {
+            renderRemote(snapshot);
+        }
+        void loadConnectionTexts(container);
+    }
+
+    $("where-here").addEventListener("click", () => chooseWhere(false));
+    $("where-remote").addEventListener("click", () => chooseWhere(true));
+
+    function renderRemote(s) {
+        const remote = !!$("connection-texts")._remote;
+        const on = !!s.broker.url;
+        const r = s.remote;
+        const failed = r.steps.some(step => step.state === "failed");
+        const broken = on && s.broker.state === "error";
+        const needed = r.running || failed || !on || s.broker.old || broken;
+
+        $("remote-setup").hidden = !remote || !needed;
+        $("connection-texts").hidden = remote && (!on || r.running);
+        $("pair-section").hidden = !remote || !on || r.running;
+
+        text($("remote-text"), r.running
+            ? "Setting up remote access. You can keep working."
+            : !on
+                ? "Lets an agent on another computer work on this PC. It runs through your own Cloudflare account " +
+                  "(a free one works), which passes the messages on but can't read them. The first time, " +
+                  "this downloads Cloudflare's tool."
+                : broken
+                    ? `Remote access has a problem: ${s.broker.error || "no connection"}`
+                    : s.broker.old
+                        ? "A newer version is ready for your Cloudflare account. Your agents stay connected."
+                        : "");
+        text($("remote-on"), failed ? "Try again"
+            : !on ? "Turn on remote access" : broken ? "Repair" : "Update");
+        $("remote-on").hidden = r.running;
+        $("remote-stop").hidden = !r.running;
+        reconcile($("remote-steps"), r.running || failed ? r.steps : [],
+            step => step.name, createSetupStep, updateSetupStep, "");
+
+        $("remote-question").hidden = !r.question;
+        text($("remote-question-text"), r.question ? r.question.text : "");
+        reconcile($("remote-choices"), r.question ? r.question.choices : [], c => c.id,
+            c => button(c.label, control => void perform(
+                control, $("remote-error"), "remote_answer", [c.id])), () => {}, "");
+    }
+
+    for (const [id, name] of [["remote-on", "remote_on"], ["remote-stop", "remote_stop"], ["remote-off", "remote_off"]]) {
+        $(id).addEventListener("click", () => void perform($(id), $("remote-error"), name));
+    }
+
+    function openConnect(remote = false) {
         $("pair-status")._joined = "";
         void perform($("connect-button"), $("topbar-error"), "open_pairing");
         $("connect-dialog").showModal();
-        void loadConnectionTexts($("connection-texts"));
+        chooseWhere(remote);
     }
 
     function renderPCs(s) {
@@ -2984,20 +3085,18 @@ dialog::backdrop {
 
         container._brokerURL = brokerURL;
 
-        const modes = [
-            {
-                remote: false,
-                title: "Agent on this PC",
-                description: "For an agent running on the same computer."
-            }
-        ];
+        const modes = [container._remote ? {
+            remote: true,
+            title: "1. Give this to your agent",
+            description: "It only holds your address. Any agent that can run commands works, such as Claude Code or Codex."
+        } : {
+            remote: false,
+            title: "Give this to your agent",
+            description: "For an agent on this PC that can run commands, such as Claude Code or Codex."
+        }];
 
-        if (brokerURL) {
-            modes.push({
-                remote: true,
-                title: "Agent on another computer",
-                description: "It asks to connect, then its code appears below."
-            });
+        if (container._remote && !brokerURL) {
+            return;
         }
 
         const tasks = [];
@@ -3294,6 +3393,7 @@ dialog::backdrop {
         renderPCs(s);
         renderAgents(s);
         renderPairing(s);
+        renderRemote(s);
         renderPrograms(s);
         renderFolders(s);
         renderActivity(s);
@@ -3409,7 +3509,8 @@ dialog::backdrop {
                 latency_ms: 42,
                 error: null
             },
-            pairing: { open_s: 600, requests: [
+            remote: { running: false, steps: [], question: null },
+            pairing: { open_s: 600, requests: params.get("pair") !== "1" ? [] : [
                 { id: "r1", name: "Claude Code", code: "K7QM-4XHP-9TRA", expires_s: 590 }
             ] },
             agents: [
@@ -3835,6 +3936,48 @@ dialog::backdrop {
 
                 addActivity(project, "Undid the latest scene change", "undo");
 
+                return ok();
+            },
+
+            async remote_on() {
+                const steps = ["Get the tools", "Sign in to Cloudflare", "Put the broker on your account", "Connect this PC"]
+                    .map(name => ({ name, state: "todo", note: "" }));
+                const done = () => {
+                    state.remote.running = false;
+                    state.broker.url = "https://studiohand-broker.example.invalid";
+                    state.broker.state = "online";
+                    state.broker.old = false;
+                };
+                state.remote = { running: true, steps, question: null };
+                steps.forEach((step, i) => setTimeout(() => {
+                    step.state = "doing";
+                    if (i === 1) {
+                        step.note = "Your browser opens: sign in or make a free account, then press Allow there.";
+                    }
+                    setTimeout(() => {
+                        step.state = "done";
+                        step.note = "";
+                        if (i === 3) {
+                            done();
+                        }
+                    }, 1300);
+                }, i * 1500));
+                return ok();
+            },
+
+            async remote_stop() {
+                state.remote.running = false;
+                return ok();
+            },
+
+            async remote_answer() {
+                state.remote.question = null;
+                return ok();
+            },
+
+            async remote_off() {
+                state.broker.url = "";
+                state.broker.state = "off";
                 return ok();
             },
 

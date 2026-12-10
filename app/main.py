@@ -17,6 +17,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "gateway")]
 
 import connect  # noqa: E402
 import probe  # noqa: E402
+import remote  # noqa: E402
 import setup_steps  # noqa: E402
 from service import VERSION, Service  # noqa: E402
 
@@ -28,6 +29,7 @@ class Api:
         self._s = service
         self._window = None
         self._setup = setup_steps.Setup(service)
+        self._remote = remote.Remote(service)
 
     def _try(self, fn, *args):
         try:
@@ -40,7 +42,8 @@ class Api:
             return {"ok": False, "error": f"Something went wrong ({type(e).__name__})"}
 
     def snapshot(self):
-        return self._try(lambda: {**self._s.snapshot(), "setup": self._setup.state()})
+        return self._try(lambda: {**self._s.snapshot(), "setup": self._setup.state(),
+                                  "remote": self._remote.state()})
 
     def auto_setup(self):
         return self._try(self._setup.start)
@@ -121,7 +124,23 @@ class Api:
         return self._try(self._s.remove_agent, str(agent_id))
 
     def new_keys(self):
-        return self._try(self._s.new_keys)
+        def do():
+            self._s.new_keys()
+            if self._s.settings.data.get("cloudflare_account") and self._s.settings.data["broker_url"]:
+                self._remote.start()        # the broker needs the new key too
+        return self._try(do)
+
+    def remote_on(self):
+        return self._try(self._remote.start)
+
+    def remote_stop(self):
+        return self._try(self._remote.stop)
+
+    def remote_answer(self, choice):
+        return self._try(self._remote.answer, str(choice))
+
+    def remote_off(self):
+        return self._try(self._s.set_setting, "broker_url", "")
 
     def set_setting(self, key, value):
         return self._try(self._s.set_setting, key, value)
@@ -176,6 +195,7 @@ def main():
     window = webview.create_window("Studiohand", str(ROOT / "app" / "ui" / "index.html"), js_api=api,
                                    width=1000, height=760, min_size=(720, 520), text_select=True)
     api._window = window
+    window.events.closed += api._remote.stop
     window.events.closed += lambda: threading.Thread(target=service.stop, daemon=True).start()
     webview.start(private_mode=True)
     service.stop()

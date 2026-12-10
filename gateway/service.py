@@ -23,6 +23,7 @@ for _p in (str(ROOT), str(ROOT / "gateway")):
 import gateway as gw  # noqa: E402
 import probe  # noqa: E402
 import relay_crypto as rc  # noqa: E402
+import remote  # noqa: E402
 from approvals import Approvals  # noqa: E402
 from localserver import LocalServer  # noqa: E402
 from pairing import MAX_AGENTS, Pairing  # noqa: E402
@@ -69,7 +70,7 @@ class Service:
         self.addon_port = addon_port
         self.local = None
         self.local_error = None
-        self.broker = {"state": "off", "url": "", "latency_ms": None, "error": None}
+        self.broker = {"state": "off", "url": "", "latency_ms": None, "error": None, "old": False}
         self._pcs = []
         self._probe = {"programs": [], "blenders": [], "drives": []}
         self._seen, self._seen_lock = {}, threading.Lock()
@@ -272,7 +273,7 @@ class Service:
                 self._ws_conn.close()
             except Exception:       # noqa: BLE001
                 pass
-        self.broker = {"state": "connecting" if url else "off", "url": url, "latency_ms": None, "error": None}
+        self.broker = {"state": "connecting" if url else "off", "url": url, "latency_ms": None, "error": None, "old": False}
         self._pcs = []
         if url:
             threading.Thread(target=self._broker_loop, args=(self._broker_gen, url), daemon=True).start()
@@ -350,6 +351,7 @@ class Service:
             with urllib.request.urlopen(req, timeout=8) as r:
                 h = json.loads(r.read(65536))
             self.broker["latency_ms"] = int((time.time() - t) * 1000)
+            self.broker["old"] = int(h.get("version") or 0) < remote.VERSION
             self._pcs = [g for g in h.get("gateways") or [] if isinstance(g, dict)]
         except (OSError, ValueError):
             self.broker["latency_ms"] = None
