@@ -78,7 +78,7 @@ def main():
                 PACK / "setup_main.py")
     shutil.copy(inner, DIST / f"Studiohand-{VERSION}-portable.zip")
     for f in (DIST / "Studiohand-Setup.exe", DIST / f"Studiohand-{VERSION}-portable.zip", agent_kit()):
-        f.with_name(f.name + ".sha256").write_text(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n")
+        f.with_name(f.name + ".sha256").write_text(f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n", newline="\n")
         print(f"{f.name}: {f.stat().st_size / 1e6:.1f} MB")
 
 
