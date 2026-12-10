@@ -32,8 +32,10 @@ for them. --pc NAME picks another PC, --blender worker the Blender in the backgr
 
 import argparse
 import base64
+import hashlib
 import json
 import os
+import random
 import re
 import secrets
 import shlex
@@ -273,6 +275,20 @@ def write_files(cfg, project, files, why):
     return _project(cfg, "project_write", {"files": files, "why": why}, project).get("changed")
 
 
+def edit_files(cfg, project, paths, edit, why):
+    """Read, change and save project files. edit(files) gives the new texts. When another agent saved
+    in between, start again from its version, so that nobody's note is lost."""
+    for left in range(30, -1, -1):
+        files = read_files(cfg, project, *paths)
+        expect = {p: None if files.get(p) is None else hashlib.sha256(files[p].encode("utf-8")).hexdigest() for p in paths}
+        try:
+            return _project(cfg, "project_write", {"files": edit(files), "expect": expect, "why": why}, project).get("changed")
+        except RuntimeError as e:
+            if not left or "another agent changed" not in str(e):
+                raise
+            time.sleep(random.uniform(0.05, 0.5))
+
+
 def _manifest(text, project):
     try:
         return json.loads(text) if text else pf.new_manifest(project)
@@ -338,19 +354,22 @@ def run_project_command(args, cfg):
         return _out({"project": p, **retire_scripts(cfg, p, _parse_str_list(args.ids), restore=args.restore)})
     if action == "rerun":
         return _rerun(args, cfg, p)
-    files = read_files(cfg, p, "PROJECT.md", "project.json")
-    m = _manifest(files.get("project.json"), p)
+    both = ("PROJECT.md", "project.json")
     if action == "note":
         if not args.text:
             raise SystemExit("project note needs --text")
-        write_files(cfg, p, {
-            "PROJECT.md": pf.append_note(files.get("PROJECT.md") or pf.render_project_md(m), args.text, args.kind),
-            "project.json": pf.dump_manifest(pf.touch(m))}, "project note")
+
+        def add(files):
+            m = _manifest(files.get("project.json"), p)
+            return {"PROJECT.md": pf.append_note(files.get("PROJECT.md") or pf.render_project_md(m), args.text, args.kind),
+                    "project.json": pf.dump_manifest(pf.touch(m))}
+        edit_files(cfg, p, both, add, "project note")
         return _out({"project": p, "noted": args.kind})
     if action == "status":
         if args.set not in pf.STATUSES:
             raise SystemExit(f"--set must be one of {pf.STATUSES}")
-        write_files(cfg, p, {"project.json": pf.dump_manifest(pf.touch(m, status=args.set))}, "project status")
+        edit_files(cfg, p, both[1:], lambda files: {"project.json": pf.dump_manifest(
+            pf.touch(_manifest(files.get("project.json"), p), status=args.set))}, "project status")
         return _out({"project": p, "status": args.set})
     raise SystemExit("usage: project start|list|show|note|status|retire|rerun")
 
@@ -415,16 +434,17 @@ def run_session_command(args, cfg):
     if not args.summary:
         raise SystemExit("session end needs --summary \"what was done\"")
     p, now = _slug(args.project), pf.utcnow()
-    note = f"sessions/{pf.session_filename(now)}"
-    files = read_files(cfg, p, "PROJECT.md", "project.json")
-    m = _manifest(files.get("project.json"), p)
+    note = f"sessions/{pf.session_filename(now)[:-3]}-{secrets.token_hex(2)}.md"     # two agents may end in the same second
     first = args.summary.strip().splitlines()[0][:160]
     notes = "\n\n".join(x for x in (args.notes or "", caps.session_summary()) if x)
-    write_files(cfg, p, {
-        note: pf.render_session_md(p, args.summary, args.next or "", notes, args.author, now),
-        "PROJECT.md": pf.append_note(files.get("PROJECT.md") or pf.render_project_md(m),
-                                     f"Session: {first}", "milestone", now),
-        "project.json": pf.dump_manifest(pf.touch(m, now, last_session=note))}, "session notes")
+
+    def add(files):
+        m = _manifest(files.get("project.json"), p)
+        return {note: pf.render_session_md(p, args.summary, args.next or "", notes, args.author, now),
+                "PROJECT.md": pf.append_note(files.get("PROJECT.md") or pf.render_project_md(m),
+                                             f"Session: {first}", "milestone", now),
+                "project.json": pf.dump_manifest(pf.touch(m, now, last_session=note))}
+    edit_files(cfg, p, ("PROJECT.md", "project.json"), add, "session notes")
     _out({"project": p, "session_note": note})
 
 

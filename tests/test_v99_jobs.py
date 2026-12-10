@@ -312,7 +312,19 @@ print("finished")
         out, _ = self.job("echo", detach=True)
         self.assertEqual(out["result"]["timeout"], 1234)
 
-    def test_one_job_at_a_time_and_kill(self):
+    def test_different_jobs_run_side_by_side(self):
+        code = "import time; print('up', flush=True); time.sleep(60)\n"
+        started = []
+        for n in range(5):
+            self.add_job(f"hang{n}", code)
+            started.append(self.job(f"hang{n}", detach=True)[0])
+        self.assertEqual([r["status"] for r in started], ["ok"] * 4 + ["error"])
+        self.assertIn("4 jobs already running", started[4]["error"])
+        for r in started[:4]:
+            self.run_cmd("job", {"kill": r["result"]["id"]})
+            self.wait_done(r["result"]["id"])
+
+    def test_same_job_waits_its_turn_and_kill(self):
         self.add_job("hang", "import time; print('up', flush=True); time.sleep(60)\n")
         a, _ = self.job("hang", detach=True)
         self.assertEqual(a["status"], "ok", a)

@@ -66,6 +66,14 @@ From the source: run `python scripts/build_exe.py --kit` once first. Without the
 
 Run Studiohand on each, with a different PC name, the same `relay_auth` and `e2e_key`, and the same broker. Set
 `"primary": false` in the settings file on all but one. Commands go to the primary PC, or to `--pc NAME`.
+
+- An agent that uses these shared keys reaches every PC. One paired with a code reaches only the PC that gave the code, unless you copy its
+  entry under `agents` in the settings file to the other PCs.
+- `xfer PATH --from A --to B --dest @/ai/` copies a file from one PC to another.
+- **A shared drive:** in the window, open the same network folder on each PC, as **Read and edit**. Studiohand doesn't lock files: give each
+  agent its own files to write.
+- **Messages between agents:** a project's log lives on one PC. Agents on the others add `--pc NAME` to `project note` and `project show`.
+
 `Studiohand.exe --headless` runs without a window; if asking in the window is on, those commands are refused there.
 
 ## Build the .exe

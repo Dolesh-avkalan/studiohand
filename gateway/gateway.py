@@ -65,7 +65,7 @@ DEFAULTS = {
     "job_max_timeout": 3600,
     "job_default_timeout": 900,
     "job_foreground_max": 100,     # a job that holds the command open ends before the caller gives up
-    "job_max_concurrent": 1,       # jobs share the graphics card
+    "job_max_concurrent": 4,       # different programs side by side; the same one waits its turn
     "job_log_cap_mb": 20,
     "job_approvals": None,
     "job_env": {},
@@ -1030,12 +1030,12 @@ def cmd_job(cfg, payload, proj):
     jobdir = os.path.join(mdir, "_jobs")
     os.makedirs(jobdir, exist_ok=True)
     with _JOBS_LOCK:
-        running = [i for i, j in _JOBS.items() if not j.get("done")]
-        limit = int(cfg.get("job_max_concurrent") or 1)
-        if len(running) >= limit:
-            raise ValueError(f"{len(running)} job(s) already running ({', '.join(running)}): "
-                             "they share the GPU; wait for one to end (`job --status ID`) "
-                             "or stop it (`job --kill ID`)")
+        running = {i: j["rec"]["script"] for i, j in _JOBS.items() if not j.get("done")}
+        same = [i for i, name in running.items() if name == job["name"]]
+        if same or len(running) >= int(cfg.get("job_max_concurrent") or 1):
+            raise ValueError(f"{job['name'] if same else f'{len(running)} jobs'} already running "
+                             f"({', '.join(same or running)}), maybe for another agent: wait and try again "
+                             "(`job --status ID` shows how far it is). Stop it with `job --kill ID` only if it is yours")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
         jid = f"{job['name']}-{stamp}-{os.urandom(3).hex()}"
         tmpdir = tempfile.mkdtemp(prefix="studiohand-job-")
@@ -1786,6 +1786,13 @@ def _sha256_cached(path):
 
 # ---- project memory: PROJECT.md, recorded scripts, session notes ----------
 
+CHANGED = "another agent changed this in the meantime"
+
+
+def text_digest(text):
+    return None if text is None else hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def cmd_project(cfg, ctype, payload, proj):
     """Text files of a project in the workspace (workspace.py decides which)."""
     ws = cfg.get("_workspace")
@@ -1797,6 +1804,9 @@ def cmd_project(cfg, ctype, payload, proj):
         files = payload.get("files")
         if not isinstance(files, dict) or not files:
             raise ValueError("files must be {path: text}")
+        for path, digest in (payload.get("expect") or {}).items():     # what the writer read before
+            if digest != text_digest(ws.read(proj, path)):
+                raise ValueError(f"{CHANGED}: {path}")
         return {"project": proj, "changed": ws.write(proj, files)}
     out = {"project": proj}
     if payload.get("paths"):
@@ -2178,4 +2188,4 @@ def _handle(cfg, cmd, cmd_id):
     return out, tier
 
 
-GATEWAY_VERSION = "0.7.2"
+GATEWAY_VERSION = "0.8.0"

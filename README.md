@@ -6,7 +6,7 @@ Studiohand is a small Windows app that connects an AI agent, such as ChatGPT, Cl
 command line**. Type *"make a small preview of every video in my project"* in a chat, and FFmpeg does it on your machine. You
 choose the programs and folders, you see what happens, and you can pause it at any time.
 
-[**Download for Windows**](https://github.com/Dolesh-avkalan/studiohand/releases/latest) · [Start](#start) · [Cautions](#cautions) · [Guide with pictures](docs/remote-access.md)
+[**Download for Windows**](https://github.com/Dolesh-avkalan/studiohand/releases/latest) · [Start](#start) · [Teams](#one-agent-or-ten-one-pc-or-many) · [Cautions](#cautions) · [Guide with pictures](docs/remote-access.md)
 
 ![The Studiohand window, with example data](docs/images/window.png)
 
@@ -39,6 +39,28 @@ flowchart LR
 - **Easy to start.** One installer, no administrator rights, no keys to paste into a chat.
 - **Projects remember.** Goals, decisions and notes stay with the project, so the next agent knows where things stand.
 - **Open source**, so you can check what it does and change it.
+
+## One agent or ten, one PC or many
+
+- **Many agents, one PC.** One agent works in Blender, another cuts video with FFmpeg, a third makes images in ComfyUI. Different programs
+  run side by side, up to four at once; a second job for the same program is asked to wait.
+- **One agent, many PCs.** Run Studiohand on each PC. From one chat, the agent picks a PC for each job and copies files between them.
+- **Agents that talk to each other.** Every project has a shared log. Agents leave messages, decisions and results there, and the others pick
+  them up, also from another PC.
+- **A shared drive for the team.** Open the same network folder on each PC. What an agent makes on one is there for the agents on the others.
+
+This is where Studiohand comes from: an earlier version connected about eight PCs and a shared drive for my team.
+
+**Ten agents, one film.** We gave ten AI agents two Studiohands, a shared folder and a brief. Eight made a shot each, one was the editor, one the
+director. They agreed on heights and colours in the log, so that the yellow square leaves one shot where it enters the next. The director
+looked at the first cut, found three shots too similar and asked agent 3 for a new background. The second cut was approved.
+
+![The eight shots of the film, each with the agent that made it and the PC it was made on](docs/images/ten-agents.png)
+
+Not everything went right: two agents wrote to the log in the same second, and one message was lost, so we had to ask for it again. That is fixed in 0.8, and tested with twelve
+agents writing at once. Both Studiohands ran on one computer in this test.
+
+Several PCs are [set up by hand](docs/setup.md#several-pcs) for now.
 
 ## Cautions
 
@@ -118,7 +140,7 @@ The full list: [docs/capabilities.md](docs/capabilities.md).
 
 ## What is tested
 
-Version 0.7 on Windows 11, with Blender 5.2 and ComfyUI 0.46.
+Versions 0.7 and 0.8 on Windows 11, with Blender 5.2 and ComfyUI 0.46.
 
 | | |
 |---|---|
@@ -126,11 +148,29 @@ Version 0.7 on Windows 11, with Blender 5.2 and ComfyUI 0.46.
 | Remote access through a real Cloudflare account | works |
 | MCP link with ChatGPT | works |
 | FFmpeg and PowerShell as added programs | works |
+| Ten agents at once, one agent on two PCs, a shared network folder | works, with two Studiohands on one computer |
 | **Add to Claude**, **Add to Cursor**, MCP link with Claude | not tried with those apps yet |
 | Scripts in Nuke, Houdini or Maya | not tried yet |
 
 The app is for Windows. The command line is plain Python and is meant to run on Linux and macOS too.
 Something doesn't work? Please open an [issue](https://github.com/Dolesh-avkalan/studiohand/issues) with what `studiohand-cli doctor` says.
+
+## Build on it
+
+Studiohand is a door. What goes through it is up to you. A render night that fixes itself. An agent on every PC in the studio, and one that
+hands out the work. A tool for a program nobody has written a plugin for.
+
+Some doors that are still open:
+
+- **Team setup in the window**: add a PC with a code, as agents are added today
+- **A smarter shared drive**: who is working on which file, so that two agents never edit the same one
+- **A render queue** that gives each job to whichever PC is free
+- **Ready-made features** for Nuke, Houdini, Maya, DaVinci Resolve and whatever you use
+- **Studiohand on Linux and macOS**
+
+You don't need to write code to take part. If your agent worked out something useful, save it as a [feature](docs/add-a-tool.md#ask-your-agent-for-a-feature)
+and share the small file. Have an idea, or built something with it? [Tell us in an issue](https://github.com/Dolesh-avkalan/studiohand/issues).
+Pull requests are welcome, and so are forks.
 
 ## More
 

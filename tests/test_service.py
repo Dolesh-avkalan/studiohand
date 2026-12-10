@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The whole chain without Blender: real client -> encrypted -> local server -> gateway -> fake add-on."""
 
+import argparse
+import contextlib
+import io
 import json
 import os
 import secrets
@@ -161,6 +164,25 @@ class Chain(unittest.TestCase):
         r = self.send("project_list")
         self.assertEqual(r["result"]["projects"][0]["title"], "Demo")
         self.assertEqual(self.send("project_write", {"files": {"../x.txt": "no"}})["status"], "error")
+
+    def test_notes_of_agents_at_the_same_moment_all_stay(self):
+        cfg = cl.load_config(str(self.s.settings.path))
+        go = threading.Barrier(12)
+
+        def agent(n):
+            go.wait()
+            if n % 4:
+                cl.run_project_command(argparse.Namespace(action="note", name="demo", text=f"note {n}.", kind="note"), cfg)
+            else:
+                cl.run_session_command(argparse.Namespace(action="end", project="demo", summary=f"note {n}.", next="",
+                                                          notes="", author="agent"), cfg)
+        with contextlib.redirect_stdout(io.StringIO()):
+            agents = [threading.Thread(target=agent, args=(n,)) for n in range(12)]
+            [a.start() for a in agents]
+            [a.join() for a in agents]
+        r = self.send("project_read", {"paths": ["PROJECT.md"], "folders": ["sessions"]})["result"]
+        self.assertEqual([n for n in range(12) if f"note {n}." not in r["files"]["PROJECT.md"]], [])
+        self.assertEqual(len(r["names"]["sessions"]), 3)
 
     def test_nothing_waits_for_the_window_by_default(self):
         t = time.time()

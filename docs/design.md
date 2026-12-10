@@ -53,6 +53,7 @@ and tools still live on the PC, so the broker only passes requests on.
 
 ## Limits we accepted
 
-- One command at a time changes things on a PC. Simple and predictable; render farms have better tools.
+- One command at a time changes things on a PC. Programs it starts run side by side, up to four, each once at a time. Simple and
+  predictable; render farms have better tools.
 - Programs without an adapter are only run from their command line. Clicking through windows is slow and breaks with every update.
 - The gateway is one large file, grown in daily use. Splitting it is the next clean-up.

@@ -255,7 +255,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 - `--wait [SECONDS]`: detach, then wait until it ends, printing progress
 - `--status ID`: state, exit code, output tail
 - `--log ID`: the last 200 KB of output (all of it is in @/_jobs/ID.out.log)
-- `--kill ID`: stop a running job (one runs at a time: they share the GPU)
+- `--kill ID`: stop a running job. Different programs run side by side, up to 4; the same one runs once at a time
 - `--list`: the PC's scripts, approved or not (with fingerprints), and recent runs
 - `--why TEXT`: reason, for the log
 
