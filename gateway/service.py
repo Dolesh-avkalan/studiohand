@@ -21,6 +21,7 @@ for _p in (str(ROOT), str(ROOT / "gateway")):
         sys.path.insert(0, _p)
 
 import gateway as gw  # noqa: E402
+import features
 import probe  # noqa: E402
 import relay_crypto as rc  # noqa: E402
 import remote  # noqa: E402
@@ -40,7 +41,8 @@ WORDS = {
     "export": "export from Blender", "render": "start a render", "render_cancel": "stop a render",
     "restart_blender": "start or restart Blender", "self_update": "update the Blender add-on",
     "put": "write a file", "rm": "move files to the trash folder", "mixdown": "write an audio file",
-    "folder": "make the project's folders", "app": "open or close a program", "job": "run a script on this PC",
+    "folder": "make the project's folders", "app": "open or close a program",
+    "feature_save": "save a feature of a program", "job": "run a script on this PC",
     "comfy_edit": "change ComfyUI", "comfy_run": "run a ComfyUI workflow",
     "comfy_download": "download a model file",
 }
@@ -99,7 +101,8 @@ class Service:
             "denied_roots": [f["path"] for f in d["folders"] if f["access"] == "off"],
             "gateway_name": d["gateway_name"], "primary": d["primary"], "blender_exe": exe,
             "blenders": {"worker": {"port": self.worker_port}} if d["worker"] else {},
-            "apps": dict(d["programs"]), "comfy_url": d["comfy_url"],
+            "apps": dict(d["programs"]), "app_scripts": list(d.get("script_programs") or []),
+            "app_console": [n for n, p in d["programs"].items() if probe.runs_anything(p)], "comfy_url": d["comfy_url"],
             "jobs_dir": str(jobs_home(self.settings)), "job_python": self._job_python(exe),
             "hf_token": d.get("hf_token"), "civitai_token": d.get("civitai_token"),
             "_config_dir": str(self.settings.home), "_config_path": str(self.settings.path),
@@ -128,6 +131,7 @@ class Service:
             (gw._app_args if program else gw._job_args)(self.cfg, project, payload.get("args"))
             if program:
                 gw._app_entry(self.cfg, program)
+            files, stdin = gw._app_scripts(self.cfg, program, payload)
         if ctype == "job" and not program and not payload.get("kill"):
             job = gw._job_load(self.cfg, payload.get("script"), need_approval=False)
             kind = f"job:{job['name']}:{job['sha256'][:12]}"
@@ -153,6 +157,7 @@ class Service:
         if program:
             kind, what = f"run:{program}", f"run {probe.label(program)} from its command line"
             detail = f"{program} {' '.join(map(str, payload.get('args') or []))}"
+            detail += "".join(f"\n\n--- {n}\n{t}" for n, t in files.items()) + (f"\n\n--- input\n{stdin}" if stdin else "")
         if job:
             what = f"run the script {job['name']} on this PC"
         what = what[:1].upper() + what[1:]
@@ -404,14 +409,22 @@ class Service:
             out.append({"id": "comfy", "name": "ComfyUI", "kind": "comfy", "state": "offline",
                         "detail": "Connects by itself when you open it", "actions": ["install"]})
         for name, exe in c["apps"].items():
-            there, tool = os.path.isfile(exe), name in probe.NO_WINDOW
+            there, tool = os.path.isfile(exe), name in probe.NO_WINDOW or name in c["app_console"]
             on = there and not tool and gw._image_running(gw._app_image(exe))
             out.append({"id": name, "name": probe.label(name), "kind": "app",
                         "state": "ready" if there else "setup",
                         "detail": "Program file not found" if not there else "Runs in the background" if tool
                         else "Open" if on else "Closed",
-                        "actions": [] if tool or not there else ["stop"] if on else ["start"]})
+                        "actions": [] if tool or not there else ["stop"] if on else ["start"],
+                        "scripts": name in c["app_scripts"], "only_scripts": name in c["app_console"],
+                        "features": self._feature_count(name)})
         return out
+
+    def _feature_count(self, name):
+        try:
+            return len(features.of(self.cfg, name))
+        except (ValueError, OSError):
+            return 0
 
     def snapshot(self):
         d = self.settings.data
@@ -505,7 +518,7 @@ class Service:
                 raise ValueError("install the Blender add-on first")
             cfg = {**self.cfg, "addon_port": self.worker_port, "_main_port": self.addon_port, "_blender": "worker"}
             gw.cmd_worker(cfg, "worker", {})
-        elif pid in self.cfg["apps"]:
+        elif pid in self.cfg["apps"] and pid not in self.cfg["app_console"]:
             subprocess.Popen([self.cfg["apps"][pid]], cwd=os.path.dirname(self.cfg["apps"][pid]), close_fds=True)
         else:
             raise ValueError("this program can't be started from here")
@@ -513,7 +526,7 @@ class Service:
     def stop_program(self, pid):
         if pid == "worker":
             self._stop_worker()
-        elif pid in self.cfg["apps"]:
+        elif pid in self.cfg["apps"] and pid not in self.cfg["app_console"]:
             gw._image_close(gw._app_image(self.cfg["apps"][pid]), False)
         else:
             raise ValueError("close this program in its own window")

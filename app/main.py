@@ -83,10 +83,17 @@ class Api:
         return self._try(lambda: self._pick("FOLDER"))
 
     def pick_program(self):
-        return self._try(lambda: self._pick("OPEN", file_types=("Programs (*.exe)",)))
+        return self._try(lambda: self._pick("OPEN", file_types=("Programs (*.exe;*.bat;*.cmd)",)))
 
-    def add_program(self, name, path):
-        return self._try(self._s.change, self._s.settings.add_program, str(name).strip().lower().replace(" ", "-"), path)
+    def program_runs_anything(self, path):
+        return self._try(lambda: {"anything": probe.runs_anything(str(path))})
+
+    def add_program(self, name, path, scripts=False):
+        return self._try(self._s.change, self._s.settings.add_program, str(name).strip().lower().replace(" ", "-"), path,
+                         scripts is True)
+
+    def set_program_scripts(self, pid, on):
+        return self._try(self._s.change, self._s.settings.set_program_scripts, str(pid), on is True)
 
     def remove_program(self, pid):
         return self._try(self._s.change, self._s.settings.remove_program, pid)

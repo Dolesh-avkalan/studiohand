@@ -47,6 +47,7 @@ sys.path[:0] = [str(ROOT / "client"), str(ROOT)]
 import projectfiles as pf  # noqa: E402  (sibling module, stdlib only)
 import capabilities as caps  # noqa: E402  (sibling module: the capability registry)
 import mcpserver  # noqa: E402  (`mcp`: Studiohand as a connected tool)
+import recipes  # noqa: E402  (`feature`: saved features of programs)
 import comfycli  # noqa: E402  (`comfy`: ComfyUI on the PC)
 
 DEFAULT_TIMEOUT = 180
@@ -630,6 +631,12 @@ def _run(args, cfg):
         return run_job(cfg, args, project)
     if args.command == "app":
         return run_app(cfg, args, project)
+    if args.command == "feature":
+        def run_program(program, argv, files, stdin):
+            args.command, args.name, args.args, args.args_json = "app", program, None, json.dumps(argv)
+            return run_job(cfg, args, project, files, stdin)
+        return recipes.run(args, lambda t, p: execute(cfg, t, {k: v for k, v in p.items() if v not in (None, False)},
+                                                      project, DEFAULT_TIMEOUT, args), _emit, run_program)
     if args.command == "comfy":
         return run_comfy(cfg, args, project)
 
@@ -1157,7 +1164,7 @@ def _job_arg_list(args):
     return out
 
 
-def run_job(cfg, args, project):
+def run_job(cfg, args, project, files=None, stdin=None):
     """Run an approved script on the PC (outside Blender), or look at jobs."""
     def call(ctype, payload, timeout=None):
         return execute(cfg, ctype, payload, project, timeout or DEFAULT_TIMEOUT, args)
@@ -1181,7 +1188,7 @@ def run_job(cfg, args, project):
     elif args.kill:
         return finish(call("job", {"kill": args.kill, "why": f"stop job {args.kill}"}))
     if args.command == "app":
-        payload = {"program": args.name}
+        payload = {"program": args.name, "files": files or None, "stdin": stdin}
     elif args.name:
         payload = {"script": args.name}
     else:
@@ -1234,7 +1241,10 @@ def run_app(cfg, args, project):
     if args.action != "list" and not args.name:
         raise SystemExit(f"app {args.action}: give the app's name (`app list` shows them)")
     if args.action == "run":
-        return run_job(cfg, args, project)
+        def text(f):
+            return Path(f.removeprefix("@")).read_text(encoding="utf-8")
+        return run_job(cfg, args, project, {Path(f.removeprefix("@")).name: text(f) for f in args.script or []},
+                       text(args.stdin) if args.stdin else None)
     payload = {"action": args.action, "name": args.name, "args": _job_arg_list(args) or None,
                "cwd": args.cwd, "force": bool(args.force),
                "why": args.why or f"app {args.action} {args.name or ''}".strip()}
@@ -1732,6 +1742,10 @@ def build_parser():
                         "project's folder; paths must be inside the allowed folders)")
     p.add_argument("--args-json", default=None, metavar="JSON",
                    help="the arguments as a JSON list of strings")
+    p.add_argument("--script", action="append", default=None, metavar="@FILE",
+                   help="run: a script you wrote; put {file:NAME} into the arguments where its path belongs "
+                        "(repeatable; only for programs where the person allowed scripts)")
+    p.add_argument("--stdin", default=None, metavar="@FILE", help="run: text the program gets as its input (same rule)")
     p.add_argument("--cwd", default=None, help="working folder (default: the program's folder)")
     p.add_argument("--force", action="store_true",
                    help="close: end it even if it asks to save (unsaved work is lost)")
@@ -1742,6 +1756,7 @@ def build_parser():
                    help="run: seconds it may take")
     p.add_argument("--why", default=None)
 
+    recipes.add_parser(sub, common)
     comfycli.add_parser(sub, common)
 
     p = sub.add_parser("put", parents=[common],

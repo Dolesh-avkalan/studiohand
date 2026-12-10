@@ -26,9 +26,10 @@ names what is missing and how to fix it. The command's full path is in the text 
 
 ## Other programs
 
-**Add program** takes any `.exe` except command shells and script hosts. A program with a command line can be run by
-the agent (`app run`). Let the window ask first if you want to approve each one. Some of them can run scripts (Houdini's `hython`, Nuke, Unreal): allowing that
-means allowing whatever the script does.
+**Add program** takes any `.exe`, `.bat` or `.cmd`. If it has a command line, the agent can run it. **Allow scripts** also lets the agent
+run scripts it wrote there, which means it can do whatever you can do on this PC: [safety](safety.md#what-is-not).
+
+You can ask your agent for new features of any of them: [how](add-a-tool.md#ask-your-agent-for-a-feature).
 
 ## Blender in the background
 

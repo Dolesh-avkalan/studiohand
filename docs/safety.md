@@ -14,7 +14,7 @@ protects you and where that ends.
 | Studiohand itself | its settings, keys, approvals and program files can't be read or changed by any command, even inside an open folder |
 | Background scripts | only you can put them on the PC, listed with their SHA-256. With asking on, you see the whole text once per version |
 | Scripts in Blender | the code is parsed and refused if it uses files, processes, the network, other modules or Python's inner parts |
-| Programs | only those in your list. Command shells and script hosts can't be added. Paths in the arguments must be inside open folders |
+| Programs | only those in your list. Paths given as arguments must be inside open folders. Scripts the agent wrote run only in programs where you pressed **Allow scripts**; command shells and interpreters can be added only with that yes |
 | ComfyUI | only on this PC; nodes that cost money and file paths outside the project are refused |
 | An AI app's connected tool (MCP) | it runs outside that app's sandbox, so each call is a child program that can open files in one temporary folder only and start no other programs. It connects only to the addresses in Studiohand's own settings; the agent can't give it another one |
 | Your work | unsaved changes are kept before anything closes a file; each change is one undo step; deleting moves to a trash folder |
@@ -29,7 +29,11 @@ Requests show what will run, not only what the agent says about it.
   find a way we haven't. Known tricks are in [the tests](../tests/test_code_gate.py). Allowed scripts can also have
   Blender write its own files (an export or an image) wherever you can write.
   For an agent or scene you don't trust, set **Scene changes** to ask first.
-- **A program that runs scripts can do what you can do.** Allowing `hython`, Nuke or Unreal with a script means trusting that script.
+- **Allow scripts means everything.** A script in Nuke, Houdini, PowerShell or Python can do what you can do on this PC: read and
+  delete files outside the open folders, use the network, and read Studiohand's own keys. The other limits on this page don't hold
+  for it. Allow it only for agents you trust, and stop it when you don't need it. A program that can run script files already on
+  the PC may do so without this switch.
+- **Saved features are written by agents.** Another agent may run one later without reading it. Look at them with `feature show`.
 - **"Allow for this session" is broad**: it covers every request of that kind in that project until you close the app or press Pause.
 - **An agent on this PC is your user account.** If the agent itself may run any command or edit any file, Studiohand can't hold
   it back outside of Studiohand, and it could read the key. Use the agent's own permission settings as well.

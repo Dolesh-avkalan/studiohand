@@ -2,15 +2,56 @@
 
 Take the smallest step that does the job.
 
-## 1. A program with a command line: no code
+## 1. Any program with a command line: no code
 
-Add it in the window. The agent can use it right away:
+Press **Add program** in the window and pick its `.exe`, `.bat` or `.cmd`. The agent can use it right away:
 
 ```
 studiohand-cli app run ffmpeg --args "-i @/renders/a.mov @/final/a.mp4" --wait
 ```
 
-To have Set up find it on every PC, add a line to `PROGRAMS` in [`gateway/probe.py`](../gateway/probe.py), and to `NO_WINDOW` if it has no window.
+Some programs need a script to do anything useful: Nuke, Houdini, Maya, PowerShell, Python. For those, the person presses
+**Allow scripts** once. Then the agent can send along a script it wrote:
+
+```
+studiohand-cli app run hython --script @build.py --args "{file:build.py} @/blend/out.hip" --wait
+```
+
+That is a big yes: the script can do whatever the person can do on the PC ([safety](safety.md)).
+
+To have Set up find a program on every PC, add a line to `PROGRAMS` in [`gateway/probe.py`](../gateway/probe.py), and to
+`NO_WINDOW` if it has no window.
+
+## Ask your agent for a feature
+
+Tell it in your own words: *"Add a feature to ffmpeg that puts my logo in the corner."* It works out the command, tries it, and saves
+it. From then on every agent on this PC can use it in one line, and the window shows how many features a program has.
+
+```
+studiohand-cli feature list
+studiohand-cli feature run ffmpeg gif --set input=@/renders/a.mp4 --set output=@/final/a.gif
+```
+
+For the agent: a feature is a small JSON file, saved with `feature save ffmpeg --from @logo.json`:
+
+```json
+{"program": "ffmpeg", "features": {"logo": {
+  "about": "put a picture into the corner of a video",
+  "args": ["-y", "-i", "{video}", "-i", "{logo}", "-filter_complex", "overlay=W-w-{gap}:{gap}", ["-t", "{seconds}"], "{output}"],
+  "inputs": {
+    "video": {"about": "the video"}, "logo": {"about": "a PNG"}, "output": {"about": "the new video"},
+    "gap": {"about": "distance to the edge in pixels", "default": "40"},
+    "seconds": {"about": "only the first seconds", "optional": true}
+  }}}}
+```
+
+- `{name}` is replaced by an input. A list inside `args` is left out when its optional input is missing.
+- `choices` limits an input to some values. `timeout` is in seconds.
+- `files` (name to text, used as `{file:name}`) and `stdin` carry a script. They need **Allow scripts**.
+- Try it with `--dry-run`, then once for real, before you save it.
+
+A feature runs through the same checks as `app run`, so it can't do more. To share one, send the JSON file. Good ones
+are welcome in [`features/`](../features).
 
 ## 2. A repeatable task: a job
 

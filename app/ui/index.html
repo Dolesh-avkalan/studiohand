@@ -793,6 +793,13 @@ dialog::backdrop {
     font-size: 15px;
 }
 
+.check-line {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin-top: 14px;
+}
+
 .remote-first {
     margin: 0;
     padding-left: 22px;
@@ -1276,12 +1283,15 @@ dialog::backdrop {
                 <label for="new-program-name">Program name</label>
                 <input id="new-program-name" type="text"
                        maxlength="24" required
-                       pattern="[a-z][a-z0-9_-]{0,23}"
+                       pattern="[a-z][a-z0-9_\-]{0,23}"
                        autocomplete="off" spellcheck="false">
                 <p class="muted small">
                     Use lowercase letters, numbers, hyphens or underscores.
                     Start with a letter.
                 </p>
+                <label class="check-line"><input id="new-program-scripts" type="checkbox">
+                    <span>Let the agent run its own scripts in this program</span></label>
+                <p id="new-program-note" class="muted small"></p>
                 <p id="program-dialog-error" class="error" role="alert"></p>
             </div>
         </div>
@@ -2188,7 +2198,25 @@ dialog::backdrop {
             "quiet"
         );
 
-        row._actions.append(row._remove);
+        const box = el("div", "confirmation");
+        const choices = el("div", "actions");
+        box.hidden = true;
+        choices.append(
+            button("Cancel", () => { box.hidden = true; }),
+            button("Allow scripts", control => void perform(
+                control, row._error, "set_program_scripts", [row._item.id, true],
+                { success: () => { box.hidden = true; } }), "danger"));
+        box.append(el("p", "", "Let agents run their own scripts in this program? They can then do whatever you can do " +
+            "on this PC, outside your open folders too. Allow it only for agents you trust."), choices);
+        row.append(box);
+        row._scripts = button("Allow scripts", control => {
+            if (row._item.scripts) {
+                void perform(control, row._error, "set_program_scripts", [row._item.id, false]);
+            } else {
+                box.hidden = !box.hidden;
+            }
+        }, "quiet");
+        row._actions.append(row._scripts, row._remove);
 
         addRemovalConfirmation(
             row,
@@ -2202,9 +2230,15 @@ dialog::backdrop {
 
     function updateProgram(row, program) {
         text(row._name, program.name);
-        text(row._detail, program.detail || "");
+        const count = program.features || 0;
+        const extra = [program.detail, count ? `${count} saved feature${count > 1 ? "s" : ""}` : "",
+            program.scripts ? "Agent scripts allowed" : ""].filter(Boolean).join(" \u00b7 ");
+        text(row._detail, extra);
 
-        row._detail.hidden = !program.detail;
+        row._detail.hidden = !extra;
+        row._scripts.hidden = program.kind !== "app" || !!program.only_scripts;
+        text(row._scripts, program.scripts ? "Stop scripts" : "Allow scripts");
+        disableUnlessBusy(row._scripts, stale || !!row._commandBusy);
 
         status(
             row._status,
@@ -3006,18 +3040,26 @@ dialog::backdrop {
             "pick_program",
             [],
             {
-                success: result => {
+                success: async result => {
                     if (result.path == null) {
                         return;
                     }
 
+                    const anything = (await call("program_runs_anything", result.path)).anything;
+                    $("new-program-scripts").checked = false;
+                    $("new-program-scripts").required = anything;
+                    text($("new-program-note"), anything
+                        ? "This one runs nothing but scripts. With it, an agent can do whatever you can do on this PC. " +
+                          "Add it only for agents you trust."
+                        : "Needed for example for Nuke, Houdini or Maya scripts. An agent can then do whatever you can do " +
+                          "on this PC. Leave it off if you only need the program's own commands.");
                     selectedProgram = String(result.path);
 
                     text($("new-program-path"), selectedProgram);
 
                     const parts = selectedProgram.split(/[\\/]/);
                     const stem = (parts.pop() || "")
-                        .replace(/\.exe$/i, "")
+                        .replace(/\.(exe|bat|cmd)$/i, "")
                         .toLowerCase()
                         .replace(/[^a-z0-9_-]+/g, "-")
                         .replace(/^[^a-z]+/, "")
@@ -3045,7 +3087,7 @@ dialog::backdrop {
             $("confirm-program"),
             $("program-dialog-error"),
             "add_program",
-            [$("new-program-name").value.trim(), selectedProgram],
+            [$("new-program-name").value.trim(), selectedProgram, $("new-program-scripts").checked],
             {
                 success: () => $("program-dialog").close()
             }
@@ -3897,7 +3939,16 @@ dialog::backdrop {
                 });
             },
 
-            async add_program(name, path) {
+            async program_runs_anything(path) {
+                return ok({ anything: /(powershell|cmd|python)\.exe$/i.test(path) });
+            },
+
+            async set_program_scripts(id, on) {
+                state.programs.find(item => item.id === id).scripts = on;
+                return ok();
+            },
+
+            async add_program(name, path, scripts) {
                 if (
                     !/^[a-z][a-z0-9_-]{0,23}$/.test(name) ||
                     ["blender", "worker", "comfy"].includes(name)
@@ -3914,6 +3965,7 @@ dialog::backdrop {
                     name,
                     kind: "app",
                     state: "off",
+                    scripts,
                     detail: path,
                     actions: ["start"]
                 });

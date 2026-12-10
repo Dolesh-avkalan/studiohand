@@ -12,13 +12,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from probe import runs_anything
+
 _PROGRAM_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,23}$")
 _GATEWAY_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
-_SHELL_STEMS = {
-    "cmd", "powershell", "pwsh", "wscript", "cscript", "mshta",
-    "rundll32", "regsvr32", "reg", "python", "pythonw", "py",
-    "bash", "wsl",
-}
 
 def _new_secret(exclude=None):
     exclude = set(exclude or ())
@@ -176,6 +173,7 @@ class Settings:
             "ask_tiers": [],        # the agent decides when to ask, in its chat; B, C = ask in the window too
             "folders": [],
             "programs": {},
+            "script_programs": [],      # programs that may run scripts the agent wrote
             "blender_exe": None,
             "comfy_url": "http://127.0.0.1:8188",
             "worker": False,
@@ -318,7 +316,7 @@ class Settings:
                     edits.append(path)
         return reads, edits
 
-    def add_program(self, name, exe):
+    def add_program(self, name, exe, scripts=False):
         if not isinstance(name, str) or not _PROGRAM_NAME_RE.fullmatch(name):
             raise ValueError("Program name must start with a letter and use only a-z, 0-9, _ or - (max 24).")
         if name in ("blender", "worker", "comfy"):
@@ -335,11 +333,11 @@ class Settings:
             raise ValueError("Program file does not exist.")
         if not program.is_file():
             raise ValueError("Program path is not a file.")
-        if os.name == "nt" and program.suffix.lower() != ".exe":
-            raise ValueError("Program must be a .exe file.")
+        if os.name == "nt" and program.suffix.lower() not in (".exe", ".bat", ".cmd"):
+            raise ValueError("Program must be a .exe, .bat or .cmd file.")
 
-        if program.stem.lower() in _SHELL_STEMS:
-            raise ValueError("Shells and script hosts cannot be added as programs.")
+        if runs_anything(program) and scripts is not True:
+            raise ValueError("This program can run anything. Tick the box to allow that, or leave it out.")
 
         programs = self.data.setdefault("programs", {})
         if not isinstance(programs, dict):
@@ -347,12 +345,28 @@ class Settings:
             self.data["programs"] = programs
 
         programs[name] = str(program)
+        self._set_scripts(name, scripts is True)
+        self.save()
+
+    def _set_scripts(self, name, on):
+        names = {n for n in self.data.get("script_programs") or [] if isinstance(n, str)} - {name}
+        self.data["script_programs"] = sorted(names | ({name} if on else set()))
+
+    def set_program_scripts(self, name, on):
+        """May an agent hand this program scripts it wrote itself? Only the person decides, in the window."""
+        exe = (self.data.get("programs") or {}).get(name)
+        if not exe:
+            raise ValueError("This program is not in the list.")
+        if not on and runs_anything(exe):
+            raise ValueError("This program runs nothing but scripts. Remove it instead.")
+        self._set_scripts(name, on is True)
         self.save()
 
     def remove_program(self, name):
         programs = self.data.get("programs", {})
         if isinstance(programs, dict):
             programs.pop(name, None)
+        self._set_scripts(name, False)
         self.save()
 
     def _prepare_workspace(self, value):

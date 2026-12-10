@@ -1,0 +1,46 @@
+{
+ "program": "ffmpeg",
+ "features": {
+  "preview": {
+   "about": "small, light H.264 copy of a video, for quick viewing",
+   "args": ["-y", "-v", "error", "-i", "{input}", "-vf", "scale={width}:-2", "-c:v", "libx264", "-crf", "{quality}", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "{output}"],
+   "inputs": {
+    "input": {"about": "the video, e.g. @/renders/shot.mov"},
+    "output": {"about": "the new file, e.g. @/final/shot_small.mp4"},
+    "width": {"about": "width in pixels", "default": "1280"},
+    "quality": {"about": "lower is better and bigger, 18 to 30", "default": "24"}
+   }
+  },
+  "gif": {
+   "about": "animated GIF with its own colour palette, from a video",
+   "args": ["-y", "-v", "error", ["-ss", "{start}"], ["-t", "{seconds}"], "-i", "{input}", "-filter_complex", "fps={fps},scale={width}:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse", "{output}"],
+   "inputs": {
+    "input": {"about": "the video"},
+    "output": {"about": "the .gif to write"},
+    "start": {"about": "start at this second", "optional": true},
+    "seconds": {"about": "only this many seconds", "optional": true},
+    "fps": {"about": "pictures per second", "default": "12"},
+    "width": {"about": "width in pixels", "default": "640"}
+   }
+  },
+  "contact-sheet": {
+   "about": "one picture with evenly spaced frames of a video, to judge it at a glance",
+   "args": ["-y", "-v", "error", "-i", "{input}", "-vf", "select=not(mod(n\\,{every})),scale=320:-1,tile={columns}x{rows}", "-frames:v", "1", "{output}"],
+   "inputs": {
+    "input": {"about": "the video"},
+    "output": {"about": "the .png to write"},
+    "every": {"about": "take every Nth frame", "default": "24"},
+    "columns": {"about": "pictures side by side", "default": "4"},
+    "rows": {"about": "rows", "default": "3"}
+   }
+  },
+  "sound": {
+   "about": "take the sound out of a video, as WAV",
+   "args": ["-y", "-v", "error", "-i", "{input}", "-vn", "-c:a", "pcm_s16le", "{output}"],
+   "inputs": {
+    "input": {"about": "the video"},
+    "output": {"about": "the .wav to write"}
+   }
+  }
+ }
+}

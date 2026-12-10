@@ -51,6 +51,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 | `restart-blender` (restart-blender, restart_blender) | Blender does not answer (a blocking render or a script froze it, or it crashed) and the user is away: the gateway on the PC ends Blender and starts it again. Unsaved changes in the old Blender are lost | `restart-blender @/blend/x_v3.blend   (then status)` | 0.1 |
 | `job` (job, job_status) | work that needs the PC itself rather than Blender: ffmpeg, GPU tools, batches. Only scripts in the PC's jobs folder run, and only the person can put one there | `job encode_mp4 --detach --wait --args "--frames @/renders/f_%04d.png --start 1 --end 48 --out @/final/clip.mp4"` | 0.1 |
 | `app` (app) | the work needs another program on the PC: run it from its command line on project files (a Nuke or After Effects render, a Houdini script, an ffmpeg convert) and read its output, or open and close its window. Only programs the person added in the Studiohand window. It can't click inside a window | `app list   then   app run ffmpeg --args "-i @/renders/a.mov @/final/a.mp4" --wait` | 0.1 |
+| `feature` (feature) | before working out a program's command line: look for a saved feature. And after: when a command worked and will be needed again, or the person asks for a new feature of a program, save it, so every agent on this PC can use it in one line | `feature run ffmpeg preview --set input=@/renders/a.mov --set output=@/final/a.mp4 --wait` | 0.6 |
 | `blenders` (blenders) | the user works in their Blender and wants you in a separate one: a headless worker the gateway runs on the same PC. Start it with `restart-blender --blender worker [FILE]`, then every command with `--blender worker`. One .blend can be open in only one Blender: work on a copy (save --dest @/blend/NAME_worker.blend) and hand results back as files, renders or a saved version | `export STUDIOHAND_BLENDER=worker; restart-blender @/blend/shot_worker.blend; status; exec --code @step.py; render --frames 1-48 --out @/renders/w/f_ --wait` | 0.1 |
 | `folder` (folder) | keep a project's files together on the PC in the folder the agent manages: blends, renders, edit, AI outputs, references, audio, finals | `folder --project P   then   save --dest @/blend/P_v1.blend \| render --out @/renders/clip2/f_ \| put x.png --dest @/ai/ \| ls --path @/` | 0.1 |
 | `rm` (rm) | clean up: test renders, old versions, safety copies — in the managed folder (never the user's own folders) | `rm '@/renders/_test' --recursive --dry-run   then without --dry-run; rm --purge (after the user agrees)` | 0.1 |
@@ -263,11 +264,25 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 - `list | open NAME | close NAME | run NAME`: what to do; `list` shows the programs and whether each is open
 - `--args "..."`: the program's arguments as one quoted line; @/ = the project's folder; paths must be inside the allowed folders
 - `--args-json JSON`: the arguments as a JSON list of strings
+- `--script @FILE`: run: a script you wrote for this program; put {file:NAME} into the arguments where its path belongs. Only where the person allowed scripts (`app list`: own_scripts)
+- `--stdin @FILE`: run: text the program reads as its input (same rule)
 - `--cwd DIR`: working folder (default: the program's folder)
 - `--force`: close: end it even if it asks to save (unsaved work is lost; ask the user first)
 - `--detach`: run: return an id at once; then `job --status ID`, `job --log ID`
 - `--wait [SECONDS]`: run: wait until it ends, printing its output
 - `--job-timeout S`: run: seconds it may take (default 900)
+- `--why TEXT`: reason, for the log
+
+### feature
+
+- `list | show PROGRAM [NAME] | run PROGRAM NAME | save PROGRAM | remove PROGRAM NAME`: what to do
+- `--set INPUT=VALUE`: run: one input (repeatable); `feature show` lists them
+- `--dry-run`: run: only show the command it would send
+- `--from @FILE`: save: JSON {"features": {NAME: {about, args, inputs}}}; see docs/add-a-tool.md
+- `--replace`: save: overwrite features of the same name
+- `--detach`: run: return an id at once; then `job --status ID`
+- `--wait [SECONDS]`: run: wait until it ends, printing its output
+- `--job-timeout S`: run: seconds it may take
 - `--why TEXT`: reason, for the log
 
 ### blenders
@@ -411,6 +426,8 @@ When exec code or an error matches, the response carries `hints` (once per sessi
 | `job` | error | the person has to approve this script once, in the Studiohand window: tell them its name and what it does. Don't try another way to run it. |
 | `job` | error | jobs use Blender's own Python: Blender was not found on this PC. |
 | `app` | error | that program isn't listed: ask the person to add it in the Studiohand window (Programs, Add program). |
+| `app` | error | only the person can allow your scripts for a program: tell them what you want to run and that the switch is in the Studiohand window (Programs, Allow scripts). |
+| `feature` | error | work it out with `app run`, then keep it with `feature save`. |
 | `blenders` | error | that file is open in the other Blender: save a copy for yourself (save --dest @/blend/NAME_worker.blend) and open that. |
 | `blenders` | error | the background Blender is off: the person switches it on in the Studiohand window (Settings); its name is `worker`. |
 | `blenders` | error | the worker has no screen: use `shot --mode render` (camera renders) and data commands there. |

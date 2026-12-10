@@ -251,6 +251,16 @@ def drives():
     return out
 
 
+_ANYTHING = re.compile(r"(cmd|command|powershell.*|pwsh.*|wscript|cscript|mshta|rundll32|regsvr32|reg|msbuild|bash|git-bash"
+                       r"|git-cmd|sh|zsh|wsl|ssh|pythonw?[\d.]*|pyw?|node|deno|bun|perl|ruby|php|lua|javaw?|uvx?|npx)", re.I)
+
+
+def runs_anything(exe):
+    """A shell, an interpreter or a batch file: whoever may run it can do whatever the person can."""
+    p = Path(exe)
+    return p.suffix.lower() in (".bat", ".cmd") or bool(_ANYTHING.fullmatch(p.stem))
+
+
 def label(name):
     return LABELS.get(name) or name.replace("-", " ").replace("_", " ").capitalize()
 

@@ -112,6 +112,8 @@ TIERS = {
     "restart_blender": "C",           # end a frozen Blender and start it again
     "job": "C",                       # run an approved script on this PC (outside Blender)
     "job_status": "A",                # state / log / list of jobs (read-only)
+    "feature": "A",                   # read the saved features of programs
+    "feature_save": "B",              # save or remove one (runs nothing)
     "app": "C",                       # open / close / list programs on this PC
     "blenders": "A",                  # the user's Blender and the headless workers
     "project_read": "A", "project_list": "A",
@@ -892,6 +894,14 @@ def _job_pump(stream, tail):
         pass
 
 
+def _feed(stream, data):
+    try:
+        with stream:
+            stream.write(data)
+    except (OSError, ValueError):
+        pass                        # the program ended without reading it all
+
+
 def _kill_tree(pid):
     try:
         if os.name == "nt":
@@ -997,6 +1007,7 @@ def cmd_job(cfg, payload, proj):
     else:
         job = _job_load(cfg, payload.get("script"))
     argv_args = (_app_args if program else _job_args)(cfg, proj, payload.get("args"))
+    files, stdin = _app_scripts(cfg, program, payload)
     detach = bool(payload.get("detach"))
     cap = int(cfg.get("job_max_timeout") or 3600)
     fg_max = int(cfg.get("job_foreground_max") or 100)
@@ -1029,7 +1040,11 @@ def cmd_job(cfg, payload, proj):
         tmpdir = tempfile.mkdtemp(prefix="studiohand-job-")
         try:
             if program:
-                argv = [exe, *argv_args]
+                for n, text in files.items():
+                    with open(os.path.join(tmpdir, n), "w", encoding="utf-8", newline="") as fh:
+                        fh.write(text)
+                argv = [exe, *(re.sub(r"\{file:([^{}]+)\}", lambda m: os.path.join(tmpdir, m[1])
+                                      if m[1] in files else m[0], a) for a in argv_args)]
             else:
                 script = os.path.join(tmpdir, f"{job['name']}.py")
                 with open(script, "wb") as fh:  # the bytes that were hashed are the bytes that run
@@ -1040,7 +1055,7 @@ def cmd_job(cfg, payload, proj):
             env.update({str(k): str(v) for k, v in (cfg.get("job_env") or {}).items()})
             env.update(PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", JOB_ID=jid,
                        JOB_PROJECT=proj, JOB_DIR=mdir)
-            kw = {"cwd": mdir, "env": env, "stdin": subprocess.DEVNULL,
+            kw = {"cwd": mdir, "env": env, "stdin": subprocess.DEVNULL if stdin is None else subprocess.PIPE,
                   "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
             if os.name == "nt":
                 kw["creationflags"] = (getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200)
@@ -1072,6 +1087,8 @@ def cmd_job(cfg, payload, proj):
             del _JOBS[old]
     for t in threads:
         t.start()
+    if stdin is not None:
+        threading.Thread(target=_feed, args=(proc.stdin, stdin.encode("utf-8")), daemon=True).start()
     status_path = os.path.join(jobdir, f"{jid}.json")
     try:
         _job_write(status_path, {k: v for k, v in rec.items() if k != "started_ts"})
@@ -1232,6 +1249,27 @@ def _app_args(cfg, proj, raw_args):
     return out
 
 
+SCRIPT_FILE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")
+
+
+def _app_scripts(cfg, program, payload):
+    """The agent's own files and input for a program run. Only where the person switched that on."""
+    files, stdin = payload.get("files") or {}, payload.get("stdin")
+    if not files and stdin is None:
+        return {}, None
+    if not program or str(program).lower() not in (cfg.get("app_scripts") or []):
+        raise ValueError(f"own scripts are switched off for {program or 'jobs'}: the person can allow them in the "
+                         "Studiohand window (Programs, Allow scripts)")
+    if not isinstance(files, dict) or len(files) > 10 or not all(
+            isinstance(k, str) and SCRIPT_FILE.fullmatch(k) and isinstance(v, str) for k, v in files.items()):
+        raise ValueError("files: at most 10, plain file names to text")
+    if stdin is not None and not isinstance(stdin, str):
+        raise ValueError("stdin must be a text")
+    if sum(map(len, files.values())) + len(stdin or "") > 1_000_000:
+        raise ValueError("the scripts are larger than 1 MB together")
+    return files, stdin
+
+
 def cmd_app(cfg, payload, proj):
     _APP_CFG.clear()
     _APP_CFG.update(cfg)
@@ -1240,12 +1278,15 @@ def cmd_app(cfg, payload, proj):
         out = {}
         for name, exe in sorted((cfg.get("apps") or {}).items()):
             out[name] = {"path": exe, "installed": os.path.isfile(exe),
-                         "running": _image_running(_app_image(exe))}
+                         "running": _image_running(_app_image(exe)),
+                         "own_scripts": name in (cfg.get("app_scripts") or [])}
         return {"apps": out, "note": None if out else
                 "no programs yet: the person adds them in the Studiohand window"}
     name = payload.get("name")
     exe = _app_entry(cfg, name)
     img = _app_image(exe)
+    if action in ("open", "close") and name.lower() in (cfg.get("app_console") or []):
+        raise ValueError(f"{name} has no window of its own: use `app run {name}`")      # closing would end every shell
     if action == "open":
         args = _app_args(cfg, proj, payload.get("args"))
         cwd = payload.get("cwd")
@@ -1891,6 +1932,13 @@ def _handle(cfg, cmd, cmd_id):
                 "shorthand": "@/<sub>/<file> in open/save --dest/render --out/put --dest/get/ls"}}, tier
         except (ValueError, OSError) as e:
             return {**base, "status": "error", "error": str(e)}, tier
+    if ctype in ("feature", "feature_save"):
+        try:
+            import features
+            res = (features.look if ctype == "feature" else features.save)(cfg, payload)
+        except (ValueError, OSError) as e:
+            return {**base, "status": "error", "error": str(e)}, tier
+        return {**base, "status": "ok", "result": res}, tier
     if ctype == "app":
         try:
             res = cmd_app(cfg, payload, proj)
@@ -2128,4 +2176,4 @@ def _handle(cfg, cmd, cmd_id):
     return out, tier
 
 
-GATEWAY_VERSION = "0.5.1"
+GATEWAY_VERSION = "0.6.0"

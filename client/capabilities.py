@@ -622,6 +622,9 @@ CAPABILITIES = [
             "--args \"...\"": "the program's arguments as one quoted line; @/ = the "
                               "project's folder; paths must be inside the allowed folders",
             "--args-json JSON": "the arguments as a JSON list of strings",
+            "--script @FILE": "run: a script you wrote for this program; put {file:NAME} into the arguments "
+                              "where its path belongs. Only where the person allowed scripts (`app list`: own_scripts)",
+            "--stdin @FILE": "run: text the program reads as its input (same rule)",
             "--cwd DIR": "working folder (default: the program's folder)",
             "--force": "close: end it even if it asks to save (unsaved work is lost; ask "
                        "the user first)",
@@ -634,6 +637,36 @@ CAPABILITIES = [
             {"on": "error", "all": [r"is not one of this PC's programs"],
              "hint": "that program isn't listed: ask the person to add it in the Studiohand "
                      "window (Programs, Add program)."},
+            {"on": "error", "all": [r"own scripts are switched off"],
+             "hint": "only the person can allow your scripts for a program: tell them what you want to "
+                     "run and that the switch is in the Studiohand window (Programs, Allow scripts)."},
+        ],
+    },
+    {
+        "id": "feature",
+        "group": "files",
+        "sheet": "a ready-made feature of a program, or save what you worked out for next time -> `feature list`; `feature show NAME`; `feature run ffmpeg gif --set input=@/a.mp4 --set output=@/a.gif`; `feature save NAME --from @f.json`",
+        "covers": ["feature"],
+        "use_when": "before working out a program's command line: look for a saved feature. And after: when "
+                    "a command worked and will be needed again, or the person asks for a new feature of a "
+                    "program, save it, so every agent on this PC can use it in one line",
+        "example": "feature run ffmpeg preview --set input=@/renders/a.mov --set output=@/final/a.mp4 --wait",
+        "since": "0.6",
+        "card": "",
+        "options": {
+            "list | show PROGRAM [NAME] | run PROGRAM NAME | save PROGRAM | remove PROGRAM NAME": "what to do",
+            "--set INPUT=VALUE": "run: one input (repeatable); `feature show` lists them",
+            "--dry-run": "run: only show the command it would send",
+            "--from @FILE": "save: JSON {\"features\": {NAME: {about, args, inputs}}}; see docs/add-a-tool.md",
+            "--replace": "save: overwrite features of the same name",
+            "--detach": "run: return an id at once; then `job --status ID`",
+            "--wait [SECONDS]": "run: wait until it ends, printing its output",
+            "--job-timeout S": "run: seconds it may take",
+            "--why TEXT": "reason, for the log",
+        },
+        "replaces": [
+            {"on": "error", "all": [r"has no feature '"],
+             "hint": "work it out with `app run`, then keep it with `feature save`."},
         ],
     },
     {
