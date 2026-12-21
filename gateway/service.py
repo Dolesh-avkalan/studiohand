@@ -48,7 +48,8 @@ WORDS = {
     "put": "write a file", "rm": "move files to the trash folder", "mixdown": "write an audio file",
     "folder": "make the project's folders", "app": "open or close a program",
     "feature_save": "save a feature of a program", "job": "run a script on this PC",
-    "omniverse_edit": "create an unsaved preview object in Omniverse",
+    "omniverse_edit": "edit the isolated Omniverse scene layer or frame the viewport",
+    "omniverse_file": "export the managed Omniverse USD layer",
     "comfy_edit": "change ComfyUI", "comfy_run": "run a ComfyUI workflow",
     "comfy_download": "download a model file",
 }
@@ -283,7 +284,17 @@ class Service:
         threading.Thread(target=self._probe_loop, daemon=True).start()
         self.start_broker()
         if self.settings.data["worker"]:
-            threading.Thread(target=self.start_program, args=("worker",), daemon=True).start()
+            threading.Thread(target=self._ensure_worker, daemon=True).start()
+
+    def _ensure_worker(self):
+        """Do not restart an already connected worker on service startup."""
+        cfg = {**self.cfg, "addon_port": self.worker_port}
+        if gw._addon_ping(cfg):
+            return
+        try:
+            self.start_program("worker")
+        except (ValueError, OSError) as exc:
+            print(f"[studiohand] worker startup: {exc}", file=sys.stderr)
 
     def stop(self):
         self._stop.set()

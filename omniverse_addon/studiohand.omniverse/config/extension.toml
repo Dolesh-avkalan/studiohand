@@ -1,7 +1,7 @@
 [package]
-version = "0.1.0"
+version = "0.2.0"
 title = "Studiohand Omniverse Bridge"
-description = "Local authenticated live USD stage inspection and preview authoring."
+description = "Local authenticated USD editing, digital twin telemetry and viewport tools."
 category = "Developer"
 
 [dependencies]

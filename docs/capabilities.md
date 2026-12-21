@@ -28,7 +28,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 
 | capability | use when | example | since |
 |---|---|---|---|
-| `omniverse` (omniverse) | check the live Omniverse Kit USD stage, inspect prims, or create a temporary preview primitive | `omniverse scene --limit 20` | 0.1 |
+| `omniverse` (omniverse) | inspect and capture the live Omniverse Kit stage, build/edit a managed digital twin, simulate telemetry, undo or export USD | `omniverse scene --limit 20` | 0.1 |
 | `shot-render` (shot) | see what the camera sees, at one or several frames, in one call; or the viewport / window as the user sees it | `shot --mode render --frames 1-90:15 --scale 25 [--camera C]` | 0.1 |
 | `shot-focus` (shot) | a small detail (hand, finger, face, prop) is a few pixels in the camera render; look at it close up before judging it | `shot --focus "Armature:J_Bip_L_Hand+" --frame 30 [--view front] [--size 800]` | 0.1 |
 | `shot-onion` (shot) | judge a movement's path or smoothness in one image | `shot --frames 120-150:5 --onion [--focus "Armature:J_Bip_R_Hand+"]` | 0.1 |
@@ -73,7 +73,9 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 
 ### omniverse
 
-- `status | scene | inspect | preview`: status is live connection and stage id; scene lists prims; inspect lists attribute types; preview creates a new object only in the session layer (tier B)
+- `status | scene | inspect | shot`: read live stage, list prims, inspect attributes and capture the viewport (tier A)
+- `preview | build | edit | tick | undo | frame`: create a session-layer preview, build a manufacturing cell, apply structured operations, simulate telemetry, undo one managed transaction or frame an existing prim (tier B)
+- `export`: export the managed layer as a new USDA file (tier C)
 - `--limit N`: scene: 1–200 prims
 - `--prim PATH`: inspect: absolute USD prim path
 - `--stage-id ID`: preview: stage ID from status; refuses if the user switched stages
@@ -81,7 +83,10 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 - `--shape cube|sphere`: preview primitive (cube or sphere)
 - `--position X Y Z`: preview: position in stage units
 - `--size N`: preview: cube side length / sphere diameter in stage units
-- `--why TEXT`: preview: reason shown in Studiohand
+- `--ops @FILE`: edit: JSON list of create/update operations under /StudiohandTwin; local meters and Z-up
+- `--step N`: tick: simulated telemetry step (0–100000)
+- `--dest PATH`: export: new .usda destination in an approved folder
+- `--why TEXT`: reason shown in Studiohand for edits or export
 
 ### shot-render
 

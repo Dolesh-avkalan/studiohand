@@ -119,7 +119,8 @@ TIERS = {
     "project_read": "A", "project_list": "A",
     "project_write": "B",             # the project's notes and recorded scripts
     "omniverse": "A",                 # read the live USD stage
-    "omniverse_edit": "B",            # create an unsaved session-layer preview
+    "omniverse_edit": "B",            # edit isolated USD session-layer previews and twins
+    "omniverse_file": "C",            # export a managed USD layer
     "comfy": "A",                     # read ComfyUI (status, nodes, models, runs, canvas)
     "comfy_edit": "B",                # change the open graph; cancel a run; free VRAM
     "comfy_run": "C",                 # run a workflow, results into the project folder
@@ -140,7 +141,7 @@ DEFAULT_FILE_EXTS = {
     # fonts
     ".ttf", ".otf", ".woff", ".woff2",
     # documents / data
-    ".txt", ".json", ".csv", ".md", ".srt", ".svg", ".pdf",
+    ".txt", ".json", ".csv", ".md", ".srt", ".svg", ".pdf", ".usda",
 }
 # names: letters, digits, space and a few punctuation marks; no separators
 AUDIO_EXTS = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".aif", ".aiff",
@@ -1960,16 +1961,42 @@ def _handle(cfg, cmd, cmd_id):
             return {**base, "status": "error", "error": str(e)}, tier
         return {**base, "status": "ok", "result": res,
                 "elapsed_ms": int((time.time() - started) * 1000)}, tier
-    if ctype in ("omniverse", "omniverse_edit"):
+    if ctype in ("omniverse", "omniverse_edit", "omniverse_file"):
         try:
             here = str(Path(__file__).resolve().parent)
             if here not in sys.path:
                 sys.path.insert(0, here)
             import omniverse_adapter
+            dest = None
+            if ctype == "omniverse_file":
+                # Existing file/path guard applies before Kit is contacted.
+                dest = resolve_file(cfg, payload.get("dest"), write=True, exts={".usda"})
+                if os.path.exists(dest):
+                    raise ValueError("destination already exists; export a new version")
             res = omniverse_adapter.run(cfg, ctype, payload)
-        except (ValueError, OSError) as e:
+            extra = {}
+            if payload.get("action") == "shot":
+                b64 = res["image_b64"]
+                data = base64.b64decode(b64, validate=True)
+                if len(data) > 3_500_000 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise ValueError("invalid or oversized Omniverse viewport PNG")
+                extra["_screenshot_b64"] = b64
+                res = {"bytes": len(data)}
+            if dest:
+                usda = res["usda"]
+                if not isinstance(usda, str) or not usda.startswith("#usda") or len(usda) > 2_000_000:
+                    raise ValueError("invalid or oversized USD layer")
+                # Exclusive create: even a concurrent writer cannot be overwritten.
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                data = usda.encode("utf-8")
+                if len(data) > _max_file_bytes(cfg):
+                    raise ValueError("USD layer exceeds file size limit")
+                with open(dest, "xb") as f:
+                    f.write(data)
+                res = {"path": dest, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        except (ValueError, OSError, KeyError, TypeError) as e:
             return {**base, "status": "error", "error": str(e)}, tier
-        return {**base, "status": "ok", "result": res,
+        return {**base, "status": "ok", "result": res, **extra,
                 "elapsed_ms": int((time.time() - started) * 1000)}, tier
     if ctype in ("comfy", "comfy_edit", "comfy_run", "comfy_download"):
         try:

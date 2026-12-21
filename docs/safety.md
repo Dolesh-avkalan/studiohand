@@ -19,7 +19,7 @@ protects you and where that ends.
 | Background scripts | only you can put them on the PC, listed with their SHA-256. With asking on, you see the whole text once per version |
 | Scripts in Blender | the code is parsed and refused if it uses files, processes, the network, other modules or Python's inner parts |
 | Programs | only those in your list. Paths given as arguments must be inside open folders. Scripts the agent wrote run only in programs where you pressed **Allow scripts**; command shells and interpreters can be added only with that yes |
-| Omniverse (experimental) | opt-in native Kit extension, authenticated loopback only; fixed commands and tier B approval settings for new session-layer preview prims; no arbitrary code or disk saves |
+| Omniverse (experimental) | opt-in native Kit extension, authenticated loopback only; fixed commands and tier B approval settings for preview and isolated managed-layer edits; tier C exclusive-create USDA export to permitted paths; no arbitrary code |
 | ComfyUI | only on this PC; nodes that cost money and file paths outside the project are refused |
 | An AI app's connected tool (MCP) | it runs outside that app's sandbox, so each call is a child program that can open files in one temporary folder only and start no other programs. It connects only to the addresses in Studiohand's own settings; the agent can't give it another one |
 | Your work | unsaved changes are kept before anything closes a file; each change is one undo step; deleting moves to a trash folder |

@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Private newline-delimited JSON socket. The network thread never touches USD."""
+import asyncio
+import inspect
 import concurrent.futures
 import hmac
 import json
@@ -13,7 +15,7 @@ from pathlib import Path
 
 PORT = 9892
 PROTOCOL = 1
-MAX_REQUEST = 8192
+MAX_REQUEST = 256_000
 
 
 def studiohand_home():
@@ -49,7 +51,7 @@ class Handler(socketserver.StreamRequestHandler):
                 self.reply({"ok": False, "error": "bridge busy"})
                 return
             try:
-                result = future.result(timeout=5)
+                result = future.result(timeout=27 if message["action"] == "shot" else 15)
             except concurrent.futures.CancelledError:
                 self.reply({"ok": False, "error": "bridge disabled"})
                 return
@@ -79,6 +81,7 @@ class Bridge:
         self.server = self.thread = None
         self.pending = queue.Queue(maxsize=8)
         self.stopping = False
+        self.tasks = set()
 
     def start(self):
         self.server = Server(("127.0.0.1", self.port), Handler)
@@ -111,14 +114,33 @@ class Bridge:
             return
         try:
             result = self.api.dispatch(action, params)
+            if inspect.isawaitable(result):
+                task = asyncio.ensure_future(result)
+                self.tasks.add(task)
+                task.add_done_callback(lambda done: self._completed(done, future))
+            else:
+                future.set_result({"ok": True, "result": result})
+        except (ValueError, RuntimeError) as exc:
+            future.set_result({"ok": False, "error": str(exc)[:500]})
+        except Exception as exc:
+            future.set_result({"ok": False, "error": f"USD operation failed: {type(exc).__name__}: {str(exc)[:350]}"})
+
+    def _completed(self, task, future):
+        self.tasks.discard(task)
+        try:
+            result = task.result()
             future.set_result({"ok": True, "result": result})
+        except asyncio.CancelledError:
+            future.set_result({"ok": False, "error": "viewport request cancelled"})
         except (ValueError, RuntimeError) as exc:
             future.set_result({"ok": False, "error": str(exc)[:500]})
         except Exception:
-            future.set_result({"ok": False, "error": "USD operation failed; inspect Kit's log"})
+            future.set_result({"ok": False, "error": "viewport request failed; inspect Kit's log"})
 
     def stop(self):
         self.stopping = True
+        for task in tuple(self.tasks):
+            task.cancel()
         while True:
             try:
                 future, _, _ = self.pending.get_nowait()

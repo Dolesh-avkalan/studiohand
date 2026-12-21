@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Small allowlisted USD API. No Python evaluation, external file I/O, or saving."""
+import base64
+import asyncio
+import tempfile
+from pathlib import Path
 import hashlib
 import math
 import re
@@ -13,6 +17,34 @@ def stage_id(stage):
     return hashlib.sha256("\0".join(identifiers).encode()).hexdigest()
 
 
+def bounded_value(value, depth=0):
+    if value is None or type(value) is bool:
+        return value
+    if type(value) in (int, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        return value[:300]
+    if depth < 2:
+        try:
+            n = len(value)
+            if n <= 16:
+                return [bounded_value(value[i], depth+1) for i in range(n)]
+        except (TypeError, IndexError, KeyError):
+            pass
+    return None
+
+
+def attribute_info(a):
+    info = {"name": a.GetName(), "type": str(a.GetTypeName())}
+    try:
+        v = bounded_value(a.Get())
+        if v is not None:
+            info["value"] = v
+    except (AttributeError, RuntimeError, ValueError, TypeError):
+        pass
+    return info
+
+
 def prim_info(prim):
     return {"path": str(prim.GetPath()), "type": prim.GetTypeName(), "active": prim.IsActive()}
 
@@ -20,13 +52,14 @@ def prim_info(prim):
 class StageAPI:
     def __init__(self, get_stage):
         self.get_stage = get_stage
+        self._twin = None
 
     def dispatch(self, action, p):
         if not isinstance(p, dict):
             raise ValueError("parameters must be an object")
         stage = self.get_stage()
         if action == "status" and not p:
-            return {"online": True, "protocol": 1, "stage": None if stage is None else {
+            return {"online": True, "protocol": 1, "adapter_version": "0.2.0", "stage": None if stage is None else {
                 "id": stage_id(stage), "name": stage.GetRootLayer().GetDisplayName(),
                 "session_only_previews": True}}
         if stage is None:
@@ -49,11 +82,68 @@ class StageAPI:
             if not prim:
                 raise ValueError("prim does not exist")
             return {**prim_info(prim), "stage_id": stage_id(stage),
-                    "attributes": [{"name": a.GetName(), "type": str(a.GetTypeName())}
-                                   for a in prim.GetAttributes()[:100]]}
+                    "attributes": [attribute_info(a) for a in prim.GetAttributes()[:100]]}
         if action == "preview" and set(p) == {"stage_id", "name", "shape", "position", "size"}:
             return self.preview(stage, p)
+        if action == "shot" and not p:
+            return self.shot()
+        if action in ("build", "edit", "tick", "undo", "export", "frame"):
+            return self.managed(stage, action, p)
         raise ValueError("unsupported action or parameters")
+
+    def managed(self, stage, action, p):
+        from .twin import ManagedTwin, ROOT, demo_ops, validate_ops
+        exact = {"build": {"stage_id"}, "edit": {"stage_id", "ops"},
+                 "tick": {"stage_id", "step"}, "undo": {"stage_id"},
+                 "export": {"stage_id"}, "frame": {"stage_id", "prim"}}
+        sid = stage_id(stage)
+        if set(p) != exact[action] or p["stage_id"] != sid:
+            raise ValueError("invalid parameters or stage changed; retrieve the stage ID again")
+        if action == "frame":
+            path = p["prim"]
+            if not isinstance(path, str) or not PATH.fullmatch(path) or not stage.GetPrimAtPath(path):
+                raise ValueError("frame requires an existing USD prim")
+            try:
+                from omni.kit.viewport.utility import frame_viewport_prims, get_active_viewport
+                vp = get_active_viewport()
+                if not vp or frame_viewport_prims(vp, [path]) is False:
+                    raise ValueError("could not frame the viewport; use Kit's Frame Selection")
+            except ImportError:
+                raise ValueError("viewport utility unavailable in this Kit build")
+            return {"framed": path}
+        if self._twin is None:
+            self._twin = ManagedTwin()
+        if action == "build":
+            return self._twin.transact(stage, sid, demo_ops(), demo=True)
+        if action == "edit":
+            validate_ops(p["ops"])
+            return self._twin.transact(stage, sid, p["ops"])
+        if action == "tick":
+            if type(p["step"]) is not int or not 0 <= p["step"] <= 100000:
+                raise ValueError("step must be 0–100000")
+            return self._twin.transact(stage, sid, [], tick=p["step"])
+        if action == "undo":
+            return self._twin.undo(stage, sid)
+        return {"usda": self._twin.export(stage, sid)}
+
+    async def shot(self):
+        try:
+            from omni.kit.viewport.utility import capture_viewport_to_file, get_active_viewport
+        except ImportError:
+            raise ValueError("viewport capture not available in this Kit build")
+        vp = get_active_viewport()
+        if not vp:
+            raise ValueError("no active viewport")
+        with tempfile.TemporaryDirectory(prefix="studiohand-viewport-") as d:
+            path = Path(d) / "view.png"
+            capture = capture_viewport_to_file(vp, file_path=str(path))
+            await asyncio.wait_for(capture.wait_for_result(), timeout=20)
+            if not path.is_file() or path.stat().st_size > 3_500_000:
+                raise ValueError("viewport image missing or larger than 3.5 MB; use a smaller viewport")
+            image = path.read_bytes()
+            if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise ValueError("viewport capture did not return a PNG")
+        return {"image_b64": base64.b64encode(image).decode("ascii")}
 
     def preview(self, stage, p):
         from pxr import Gf, Usd, UsdGeom

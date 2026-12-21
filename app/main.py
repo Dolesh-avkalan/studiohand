@@ -194,6 +194,9 @@ def main():
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, "Studiohand is already open.", "Studiohand", 0x40)
         return
+    # PyWebView resolves argv[0] relative to cwd when imported. Preserve the source path.
+    if not getattr(sys, "frozen", False):
+        sys.argv[0] = os.path.abspath(sys.argv[0])
     service = Service()
     os.chdir(service.settings.home)     # programs started from here would hold on to the install folder
     setup_steps.refresh_addons()

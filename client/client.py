@@ -660,17 +660,33 @@ def _run(args, cfg):
                                                       project, DEFAULT_TIMEOUT, args), _emit, run_program)
     if args.command == "omniverse":
         payload = {"action": args.action}
-        if args.action == "scene":
+        action = args.action
+        if action == "scene":
             payload["limit"] = args.limit
-        elif args.action == "inspect":
+        elif action == "inspect":
             payload["prim"] = args.prim
-        elif args.action == "preview":
-            if not (args.stage_id and args.name and args.why):
-                raise SystemExit("preview requires --stage-id, --name and --why; run omniverse status first")
-            payload.update(stage_id=args.stage_id, name=args.name, shape=args.shape,
-                           position=args.position, size=args.size, why=args.why)
-        return _emit(execute(cfg, "omniverse_edit" if args.action == "preview" else "omniverse",
-                             payload, project, DEFAULT_TIMEOUT, args))
+        elif action not in ("status", "shot"):
+            if not (args.stage_id and args.why):
+                raise SystemExit("change/export requires --stage-id and --why; run omniverse status first")
+            payload.update(stage_id=args.stage_id, why=args.why)
+            if action == "preview":
+                if not args.name:
+                    raise SystemExit("preview requires --name")
+                payload.update(name=args.name, shape=args.shape, position=args.position, size=args.size)
+            elif action == "edit":
+                if not args.ops:
+                    raise SystemExit("edit requires --ops @operations.json")
+                raw = Path(args.ops[1:]).read_text(encoding="utf-8") if args.ops.startswith("@") else args.ops
+                payload["ops"] = json.loads(raw)
+            elif action == "tick":
+                payload["step"] = args.step
+            elif action == "export":
+                payload["dest"] = args.dest
+            elif action == "frame":
+                payload["prim"] = args.prim
+        ctype = "omniverse" if action in ("status", "scene", "inspect", "shot") else (
+            "omniverse_file" if action == "export" else "omniverse_edit")
+        return _emit(execute(cfg, ctype, payload, project, DEFAULT_TIMEOUT, args))
     if args.command == "comfy":
         return run_comfy(cfg, args, project)
 
@@ -1794,7 +1810,7 @@ def build_parser():
     comfycli.add_parser(sub, common)
     p = sub.add_parser("omniverse", parents=[common],
                        help="inspect the live Omniverse USD stage; create unsaved preview objects")
-    p.add_argument("action", choices=["status", "scene", "inspect", "preview"])
+    p.add_argument("action", choices=["status", "scene", "inspect", "preview", "build", "edit", "tick", "undo", "frame", "shot", "export"])
     p.add_argument("--limit", type=int, default=100, help="scene: maximum prims (1–200)")
     p.add_argument("--prim", default=None, help="inspect: absolute USD prim path")
     p.add_argument("--stage-id", default=None, help="preview: current stage ID from status")
@@ -1802,7 +1818,10 @@ def build_parser():
     p.add_argument("--shape", choices=["cube", "sphere"], default="cube")
     p.add_argument("--position", type=float, nargs=3, default=[0.0, 0.0, 0.0])
     p.add_argument("--size", type=float, default=1.0, help="cube side / sphere diameter, in stage units")
-    p.add_argument("--why", default=None, help="preview: reason for the scene change")
+    p.add_argument("--ops", default=None, help="edit: JSON operation list or @operations.json")
+    p.add_argument("--step", type=int, default=0, help="tick: deterministic simulated telemetry step")
+    p.add_argument("--dest", default=None, help="export: new .usda file in a permitted project folder")
+    p.add_argument("--why", default=None, help="reason for the scene change or export")
 
     p = sub.add_parser("put", parents=[common],
                        help="upload a local file to the Blender PC (tier C)")
