@@ -179,7 +179,7 @@ Pull requests are welcome, and so are forks.
 - [Safety](docs/safety.md): what is checked, and what is not
 - [Add a tool](docs/add-a-tool.md): any program, and how agents add features to it
 - [How it works](docs/design.md): the parts, and why it is built this way
-- [ComfyUI](docs/comfy.md) · [Blender add-on](docs/blender-addon.md) · [Project folders](docs/project-format.md)
+- [ComfyUI](docs/comfy.md) · [Omniverse (experimental)](docs/omniverse.md) · [Blender add-on](docs/blender-addon.md) · [Project folders](docs/project-format.md)
 
 **Run it from source** (Windows, Python 3.10 or newer):
 

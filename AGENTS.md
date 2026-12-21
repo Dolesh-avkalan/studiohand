@@ -57,6 +57,7 @@ Write `studiohand` below as the command you were given (the installed `studiohan
 
 **Look and measure (read-only)**
 
+- live Omniverse USD stage -> `omniverse status` / `omniverse scene` / `omniverse inspect --prim /World`
 - see through the camera, one or many frames -> `shot --mode render --frames 1-90:15 --scale 25 [--camera C]`
 - small detail (hand, finger, face) -> `shot --focus "Armature:J_Bip_L_Hand+" --frame N`
 - a movement in one image -> `shot --mode render --frames a-b:s --onion`

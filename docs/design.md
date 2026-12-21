@@ -23,6 +23,8 @@ agent ─> client/client.py ─┬─ 127.0.0.1:9870 ─────────
 One command: the client encrypts it and sends it. The service opens it and drops repeats, the gateway checks level, code and paths, then
 asks the person if needed. Only then does it take the run lock and talk to the program. The answer goes back the same way.
 
+The experimental [Omniverse adapter](omniverse.md) follows the same gateway permission model, using an opt-in native Kit extension over a token-authenticated loopback socket.
+
 ## Decisions
 
 **A command line, not a protocol server.** Every agent can run a command; not every one speaks the same tool protocol. `--help`

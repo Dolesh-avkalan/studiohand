@@ -32,6 +32,28 @@ import time
 from pathlib import Path
 
 CAPABILITIES = [
+    {
+        "id": "omniverse",
+        "group": "look",
+        "sheet": 'live Omniverse USD stage -> `omniverse status` / `omniverse scene` / `omniverse inspect --prim /World`',
+        "covers": ["omniverse"],
+        "use_when": "check the live Omniverse Kit USD stage, inspect prims, or create a temporary preview primitive",
+        "example": "omniverse scene --limit 20",
+        "since": "0.1",
+        "card": "",
+        "options": {
+            "status | scene | inspect | preview": "status is live connection and stage id; scene lists prims; inspect lists attribute types; preview creates a new object only in the session layer (tier B)",
+            "--limit N": "scene: 1–200 prims",
+            "--prim PATH": "inspect: absolute USD prim path",
+            "--stage-id ID": "preview: stage ID from status; refuses if the user switched stages",
+            "--name NAME": "preview: unique USD identifier; /StudiohandPreview_NAME must not exist",
+            "--shape cube|sphere": "preview primitive (cube or sphere)",
+            "--position X Y Z": "preview: position in stage units",
+            "--size N": "preview: cube side length / sphere diameter in stage units",
+            "--why TEXT": "preview: reason shown in Studiohand",
+        },
+        "replaces": [],
+    },
     # ------------------------------------------------------------- looking
     {
         "id": "shot-render",

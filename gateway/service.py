@@ -48,6 +48,7 @@ WORDS = {
     "put": "write a file", "rm": "move files to the trash folder", "mixdown": "write an audio file",
     "folder": "make the project's folders", "app": "open or close a program",
     "feature_save": "save a feature of a program", "job": "run a script on this PC",
+    "omniverse_edit": "create an unsaved preview object in Omniverse",
     "comfy_edit": "change ComfyUI", "comfy_run": "run a ComfyUI workflow",
     "comfy_download": "download a model file",
 }

@@ -118,6 +118,8 @@ TIERS = {
     "blenders": "A",                  # the user's Blender and the headless workers
     "project_read": "A", "project_list": "A",
     "project_write": "B",             # the project's notes and recorded scripts
+    "omniverse": "A",                 # read the live USD stage
+    "omniverse_edit": "B",            # create an unsaved session-layer preview
     "comfy": "A",                     # read ComfyUI (status, nodes, models, runs, canvas)
     "comfy_edit": "B",                # change the open graph; cancel a run; free VRAM
     "comfy_run": "C",                 # run a workflow, results into the project folder
@@ -1954,6 +1956,17 @@ def _handle(cfg, cmd, cmd_id):
     if ctype == "app":
         try:
             res = cmd_app(cfg, payload, proj)
+        except (ValueError, OSError) as e:
+            return {**base, "status": "error", "error": str(e)}, tier
+        return {**base, "status": "ok", "result": res,
+                "elapsed_ms": int((time.time() - started) * 1000)}, tier
+    if ctype in ("omniverse", "omniverse_edit"):
+        try:
+            here = str(Path(__file__).resolve().parent)
+            if here not in sys.path:
+                sys.path.insert(0, here)
+            import omniverse_adapter
+            res = omniverse_adapter.run(cfg, ctype, payload)
         except (ValueError, OSError) as e:
             return {**base, "status": "error", "error": str(e)}, tier
         return {**base, "status": "ok", "result": res,

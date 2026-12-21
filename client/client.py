@@ -18,6 +18,7 @@ Work:
   exec --project P --code @f.py --why "..."   run Blender Python (kept in the project's scripts)
   shot, inspect, status, gn, attrs, verify    look and check
   render, save, export, open, undo            files and changes
+  omniverse ...                               Live USD stage inspection and previews
   comfy ...                                   ComfyUI: queue, models, workflows
   put / get / xfer / ls                       files on the PC (the folders the person opened)
   app, job                                    other programs and approved scripts
@@ -657,6 +658,19 @@ def _run(args, cfg):
             return run_job(cfg, args, project, files, stdin)
         return recipes.run(args, lambda t, p: execute(cfg, t, {k: v for k, v in p.items() if v not in (None, False)},
                                                       project, DEFAULT_TIMEOUT, args), _emit, run_program)
+    if args.command == "omniverse":
+        payload = {"action": args.action}
+        if args.action == "scene":
+            payload["limit"] = args.limit
+        elif args.action == "inspect":
+            payload["prim"] = args.prim
+        elif args.action == "preview":
+            if not (args.stage_id and args.name and args.why):
+                raise SystemExit("preview requires --stage-id, --name and --why; run omniverse status first")
+            payload.update(stage_id=args.stage_id, name=args.name, shape=args.shape,
+                           position=args.position, size=args.size, why=args.why)
+        return _emit(execute(cfg, "omniverse_edit" if args.action == "preview" else "omniverse",
+                             payload, project, DEFAULT_TIMEOUT, args))
     if args.command == "comfy":
         return run_comfy(cfg, args, project)
 
@@ -1778,6 +1792,17 @@ def build_parser():
 
     recipes.add_parser(sub, common)
     comfycli.add_parser(sub, common)
+    p = sub.add_parser("omniverse", parents=[common],
+                       help="inspect the live Omniverse USD stage; create unsaved preview objects")
+    p.add_argument("action", choices=["status", "scene", "inspect", "preview"])
+    p.add_argument("--limit", type=int, default=100, help="scene: maximum prims (1–200)")
+    p.add_argument("--prim", default=None, help="inspect: absolute USD prim path")
+    p.add_argument("--stage-id", default=None, help="preview: current stage ID from status")
+    p.add_argument("--name", default=None, help="preview: unique USD identifier")
+    p.add_argument("--shape", choices=["cube", "sphere"], default="cube")
+    p.add_argument("--position", type=float, nargs=3, default=[0.0, 0.0, 0.0])
+    p.add_argument("--size", type=float, default=1.0, help="cube side / sphere diameter, in stage units")
+    p.add_argument("--why", default=None, help="preview: reason for the scene change")
 
     p = sub.add_parser("put", parents=[common],
                        help="upload a local file to the Blender PC (tier C)")
