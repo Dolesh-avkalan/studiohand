@@ -2,6 +2,7 @@
 """Small allowlisted USD API. No Python evaluation, external file I/O, or saving."""
 import base64
 import asyncio
+import io
 import tempfile
 from pathlib import Path
 import hashlib
@@ -59,7 +60,7 @@ class StageAPI:
             raise ValueError("parameters must be an object")
         stage = self.get_stage()
         if action == "status" and not p:
-            return {"online": True, "protocol": 1, "adapter_version": "0.2.0", "stage": None if stage is None else {
+            return {"online": True, "protocol": 1, "adapter_version": "0.2.1", "stage": None if stage is None else {
                 "id": stage_id(stage), "name": stage.GetRootLayer().GetDisplayName(),
                 "session_only_previews": True}}
         if stage is None:
@@ -136,13 +137,45 @@ class StageAPI:
             raise ValueError("no active viewport")
         with tempfile.TemporaryDirectory(prefix="studiohand-viewport-") as d:
             path = Path(d) / "view.png"
-            capture = capture_viewport_to_file(vp, file_path=str(path))
-            await asyncio.wait_for(capture.wait_for_result(), timeout=20)
-            if not path.is_file() or path.stat().st_size > 3_500_000:
-                raise ValueError("viewport image missing or larger than 3.5 MB; use a smaller viewport")
+            # Kit's file capture can finish before the writer has flushed. Use a
+            # forward-slash path on Windows and wait a few render completion frames.
+            capture = capture_viewport_to_file(vp, file_path=path.as_posix())
+            try:
+                waiter = capture.wait_for_result(completion_frames=5)
+            except TypeError:  # older viewport utility
+                waiter = capture.wait_for_result()
+            aovs = await asyncio.wait_for(waiter, timeout=20)
+            # Some capture delegates append an AOV suffix to the requested name.
+            for _ in range(20):
+                candidates = [p for p in Path(d).glob("*.png") if p.is_file() and p.stat().st_size]
+                if path in candidates or len(candidates) == 1:
+                    path = path if path in candidates else candidates[0]
+                    break
+                await asyncio.sleep(.1)
+            else:
+                raise ValueError("viewport capture produced no PNG (" +
+                                 ("AOV reported" if aovs else "no color AOV reported") +
+                                 "); keep the viewport visible and try again")
+            size = path.stat().st_size
+            if size > 40_000_000:
+                raise ValueError(f"viewport PNG is {size} bytes; reduce viewport resolution")
             image = path.read_bytes()
             if not image.startswith(b"\x89PNG\r\n\x1a\n"):
                 raise ValueError("viewport capture did not return a PNG")
+            if len(image) > 3_500_000:
+                # Optional Pillow is shipped with some Kit applications. No user
+                # filesystem access or new dependencies are needed for this resize.
+                try:
+                    from PIL import Image
+                except ImportError:
+                    raise ValueError(f"viewport PNG is {len(image)} bytes; reduce viewport resolution")
+                with Image.open(io.BytesIO(image)) as source:
+                    source.thumbnail((1280, 1280))
+                    out = io.BytesIO()
+                    source.convert("RGB").save(out, format="PNG", optimize=True)
+                    image = out.getvalue()
+                if len(image) > 3_500_000:
+                    raise ValueError("resized viewport PNG is still too large")
         return {"image_b64": base64.b64encode(image).decode("ascii")}
 
     def preview(self, stage, p):

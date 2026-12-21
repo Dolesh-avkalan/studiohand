@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Live bridge transport using a stand-in Kit update loop; no NVIDIA software needed."""
+import asyncio
+import base64
 import importlib.util
 import json
 import socket
@@ -138,6 +140,41 @@ class Validation(unittest.TestCase):
         self.assertEqual(tier, "B")
         self.assertEqual(result["status"], "error")
         self.assertIn("not allowed", result["error"])
+
+
+class ViewportCapture(unittest.IsolatedAsyncioTestCase):
+    async def test_capture_png_suffix_and_completion_frames(self):
+        expected = b"\x89PNG\r\n\x1a\n" + b"image"
+        seen = []
+        class Capture:
+            async def wait_for_result(self, completion_frames):
+                seen.append(completion_frames)
+                await asyncio.sleep(.01)
+                self.path.with_name("view_LdrColor.png").write_bytes(expected)
+                return ["LdrColor"]
+        def capture(vp, file_path):
+            seen.append(vp)
+            c = Capture()
+            c.path = Path(file_path)
+            return c
+        util = SimpleNamespace(get_active_viewport=lambda: "viewport", capture_viewport_to_file=capture)
+        with patch.dict(sys.modules, {"omni.kit.viewport.utility": util}):
+            result = await stage_api.StageAPI(FakeStage).shot()
+        self.assertEqual(base64.b64decode(result["image_b64"]), expected)
+        self.assertEqual(seen, ["viewport", 5])
+
+    async def test_legacy_capture_signature_and_not_png(self):
+        class Capture:
+            async def wait_for_result(self):
+                self.path.write_bytes(b"not a PNG")
+        def capture(vp, file_path):
+            c = Capture()
+            c.path = Path(file_path)
+            return c
+        util = SimpleNamespace(get_active_viewport=lambda: "viewport", capture_viewport_to_file=capture)
+        with patch.dict(sys.modules, {"omni.kit.viewport.utility": util}):
+            with self.assertRaisesRegex(ValueError, "did not return a PNG"):
+                await stage_api.StageAPI(FakeStage).shot()
 
 
 class LiveTransport(unittest.TestCase):

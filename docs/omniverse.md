@@ -44,7 +44,7 @@ Copy-Item -Recurse -Force .\omniverse_addon\studiohand.omniverse\* C:\OmniverseK
 C:\StudiohandDev\.venv\Scripts\python.exe C:\StudiohandDev\app\main.py
 ```
 
-Launch Kit as above in another PowerShell. Confirm `adapter_version` is `0.2.0` in status. Replace ID below with the current stage ID, and export only to an approved project location.
+Launch Kit as above in another PowerShell. Confirm `adapter_version` is `0.2.1` (or a later compatible v0.2 patch) in status. Replace ID below with the current stage ID, and export only to an approved project location.
 
 ```text
 studiohand omniverse build --stage-id ID --why "Build three-station manufacturing demo"
@@ -68,7 +68,7 @@ For custom geometry, `edit --ops` accepts a JSON list (inline or `@operations.js
 ]
 ```
 
-Paths are relative to /StudiohandTwin, with the Materials namespace reserved. Create parents before children. Kinds: group, cube, sphere, cylinder, cone, light. Sizes and positions are in meters, rotations in degrees, colors in linear RGB. A batch is prepared in a temporary USD stage and committed into an isolated anonymous session sublayer only if all operations succeed. The adapter retains up to 12 undo snapshots; it refuses a colliding root, stale stage or modified managed layer. This is adapter undo, not Kit's native undo. Export writes only that layer as a new USDA file (tier C), and never overwrites an existing destination. Restarting Kit loses unsaved anonymous session content and undo history, so export first. Viewport framing/capture depends on installed viewport utilities and requires live validation in each Kit variant.
+Paths are relative to /StudiohandTwin, with the Materials namespace reserved. Create parents before children. Kinds: group, cube, sphere, cylinder, cone, light. Sizes and positions are in meters, rotations in degrees, colors in linear RGB. A batch is prepared in a temporary USD stage and committed into an isolated anonymous session sublayer only if all operations succeed. The adapter retains up to 12 undo snapshots; it refuses a colliding root, stale stage or modified managed layer. This is adapter undo, not Kit's native undo. Export writes only that layer as a new USDA file (tier C), and never overwrites an existing destination. Restarting Kit loses unsaved anonymous session content and undo history, so export first. Viewport framing/capture depends on installed viewport utilities. v0.2.0 was verified live on Kit 111.1 EA2 for build, inspect, frame, telemetry, undo and export; capture returned an ambiguous missing/oversized PNG error. v0.2.1 improves capture completion, Windows path handling, optional resizing and error diagnostics; revalidate capture on Kit.
 
 ## Troubleshoot
 
