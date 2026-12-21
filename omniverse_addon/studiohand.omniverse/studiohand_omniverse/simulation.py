@@ -164,21 +164,23 @@ def native_api():
 
 
 def native_diagnostic():
+    diagnostic = {}
     try:
         mode, get, *_ = native_api()
-        return {"interface": mode, "attached": get() not in (None, 0, -1, 2**64-1)}
+        diagnostic.update(interface=mode, attached=get() not in (None, 0, -1, 2**64-1))
     except Exception as exc:
-        diagnostic = {"interface": None, "error": str(exc)[:300]}
-        try:
-            from omni.physx import get_physx_interface, get_physx_simulation_interface
-            legacy, physx = get_physx_simulation_interface(), get_physx_interface()
-            diagnostic["legacy_methods"] = {n: callable(getattr(legacy,n,None)) for n in
-                ("get_attached_stage","attach_stage","detach_stage","simulate","fetch_results")}
-            diagnostic["physx_methods"] = {n: callable(getattr(physx,n,None)) for n in
-                ("is_running","start_simulation","update_simulation","reset_simulation","get_rigidbody_transformation")}
-        except Exception:
-            pass
-        return diagnostic
+        diagnostic.update(interface=None, error=str(exc)[:300])
+    try:
+        from omni.physx import get_physx_interface, get_physx_simulation_interface
+        legacy, physx = get_physx_simulation_interface(), get_physx_interface()
+        diagnostic["legacy_methods"] = {n: callable(getattr(legacy,n,None)) for n in
+            ("get_attached_stage","attach_stage","detach_stage","simulate","fetch_results")}
+        diagnostic["physx_methods"] = {n: callable(getattr(physx,n,None)) for n in
+            ("is_running","start_simulation","update_simulation","reset_simulation",
+             "get_rigidbody_transformation","set_simulation_layer")}
+    except Exception:
+        pass
+    return diagnostic
 
 
 def host_physics_scope(stage, layer):
@@ -208,8 +210,25 @@ def host_stage_id(source):
     return sid
 
 
+def native_output_signature(layer):
+    """Hash all managed USD content except expected rigid-body output attributes."""
+    from pxr import Sdf
+    masked = Sdf.Layer.CreateAnonymous("StudiohandPhysicsGuard.usda")
+    masked.TransferContent(layer)
+    for path in CRATES:
+        prim = masked.GetPrimAtPath(ROOT + "/" + path)
+        if prim is None:
+            raise ValueError("managed rigid-body prim disappeared")
+        for prop in list(prim.properties):
+            name = str(prop.name)
+            if name.startswith("xformOp:") or name in ("xformOpOrder", "physics:velocity", "physics:angularVelocity"):
+                prim.RemoveProperty(prop)
+    return _digest(masked)
+
+
 class NativePhysics:
-    def __init__(self, source, layer):
+    def __init__(self, source, record):
+        layer = record["layer"]
         from pxr import Usd, UsdGeom, UsdUtils
         try:
             from omni.physx import get_physx_interface
@@ -223,6 +242,9 @@ class NativePhysics:
         self.private_stage = False
         self.host_layer = None
         self.output_setting = None
+        self.native_usd_output = False
+        self.record = record
+        self.simulation_layer_set = False
         if self.attached() not in (0, -1, 2**64-1, None):
             raise ValueError("PhysX already has an attached stage; stop native simulation before starting Studiohand physics")
         try:
@@ -230,30 +252,37 @@ class NativePhysics:
                 # Kit 111 EA2 restricts manual attachment to its exact host document.
                 # Do not manufacture or substitute a stage ID. Refuse foreign bodies.
                 host_physics_scope(source, layer)
-                if not callable(getattr(self.physx, "get_rigidbody_transformation", None)):
-                    raise ValueError("host PhysX needs native rigid-body pose readback")
-                # Native output must not author to the user's root/session layers.
-                # Prefer the documented update-to-USD switch, scoped to each step.
-                try:
-                    import carb.settings
-                    from omni.physx.bindings._physx import SETTING_UPDATE_TO_USD
-                    settings = carb.settings.get_settings()
-                    if type(settings.get(SETTING_UPDATE_TO_USD)) is bool:
-                        self.output_setting = (settings, SETTING_UPDATE_TO_USD)
-                except (ImportError, AttributeError, RuntimeError):
-                    pass
-                if self.output_setting is None:
-                    # The documented manual step and transformation-output calls
-                    # are separate. Do not invoke update_transformations on host.
-                    manual = getattr(self.physx, "update_simulation", None)
-                    if not callable(manual):
-                        raise ValueError("host PhysX has no non-authoring simulation step API")
-                    self.advance, self.fetch = manual, lambda: None
+                self.native_usd_output = not callable(getattr(self.physx, "get_rigidbody_transformation", None))
+                if not self.native_usd_output:
+                    try:
+                        import carb.settings
+                        from omni.physx.bindings._physx import SETTING_UPDATE_TO_USD
+                        settings = carb.settings.get_settings()
+                        if type(settings.get(SETTING_UPDATE_TO_USD)) is bool:
+                            self.output_setting = (settings, SETTING_UPDATE_TO_USD)
+                    except (ImportError, AttributeError, RuntimeError):
+                        pass
+                    if self.output_setting is None:
+                        manual = getattr(self.physx, "update_simulation", None)
+                        if callable(manual):
+                            self.advance, self.fetch = manual, lambda: None
+                        else:
+                            self.native_usd_output = True
                 self.stage = source
                 self.host_layer = layer
                 self.sid = host_stage_id(source)
-                with Usd.EditContext(source, layer):
-                    self.attach(self.sid)
+                if self.native_usd_output:
+                    # Minimal legacy bindings expose attach/simulate/fetch but no
+                    # direct body pose getter. Let PhysX author its genuine USD
+                    # output in the managed layer, with exact scope validation.
+                    setter = getattr(self.physx, "set_simulation_layer", None)
+                    if callable(setter):
+                        setter(layer.identifier)
+                        self.simulation_layer_set = True
+                    self._host_write(lambda: self.attach(self.sid))
+                else:
+                    with Usd.EditContext(source, layer):
+                        self.attach(self.sid)
             else:
                 self.stage = Usd.Stage.CreateInMemory()
                 self.private_stage = True
@@ -285,12 +314,38 @@ class NativePhysics:
         return source is not None and (source.GetRootLayer().identifier,
                                       source.GetSessionLayer().identifier) == self.source_ids
 
+    def _host_write(self, operation):
+        from pxr import Sdf, Usd
+        layer = self.host_layer
+        if _digest(layer) != self.record["digest"]:
+            raise ValueError("managed layer changed outside native simulation")
+        before = Sdf.Layer.CreateAnonymous("StudiohandPhysicsBefore.usda")
+        before.TransferContent(layer)
+        # The edit context is temporary; no change to the user's selected layer.
+        try:
+            with Usd.EditContext(self.stage, layer):
+                operation()
+            host_physics_scope(self.stage, layer)
+            if _digest(layer) != self.record["digest"] and native_output_signature(layer) != native_output_signature(before):
+                raise ValueError("native simulation attempted an unexpected USD edit")
+        except BaseException:
+            if _digest(layer) != self.record["digest"]:
+                layer.TransferContent(before)
+            raise
+        self.record["digest"] = _digest(layer)
+
     def step(self, dt, elapsed):
         if self.attached() != self.sid or not self._source_unchanged() or native_timeline_playing():
             raise ValueError("PhysX simulation ownership changed")
         if self.host_layer is not None:
             from pxr import Usd
             host_physics_scope(self.stage, self.host_layer)
+            if self.native_usd_output:
+                def native_step():
+                    self.advance(dt, elapsed)
+                    self.fetch()
+                self._host_write(native_step)
+                return
             # Restore the setting in the same update callback, even on failure.
             with Usd.EditContext(self.stage, self.host_layer):
                 if self.output_setting is not None:
@@ -313,7 +368,18 @@ class NativePhysics:
         from pxr import Gf, Usd, UsdGeom
         result = {}
         for path in CRATES:
-            if callable(getattr(self.physx, "get_rigidbody_transformation", None)):
+            if self.native_usd_output:
+                # Standard USD transform stack already expresses the pose in local
+                # meters. This also avoids unnecessary matrix decomposition.
+                prim = self.stage.GetPrimAtPath(ROOT + "/" + path)
+                order = prim.GetAttribute("xformOpOrder").Get()
+                if list(order or []) == ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]:
+                    local_p = prim.GetAttribute("xformOp:translate").Get()
+                    local_r = prim.GetAttribute("xformOp:rotateXYZ").Get()
+                    if local_p is not None and local_r is not None:
+                        result[path] = ([float(x) for x in local_p], [float(x) for x in local_r])
+                        continue
+            if not self.native_usd_output and callable(getattr(self.physx, "get_rigidbody_transformation", None)):
                 info = self.physx.get_rigidbody_transformation(ROOT + "/" + path)
             else:
                 info = None
@@ -321,8 +387,8 @@ class NativePhysics:
                 x,y,z,w = info["rotation"]
                 rotation = Gf.Rotation(Gf.Quatd(w, Gf.Vec3d(x,y,z)))
                 pos = info["position"]
-            elif self.private_stage:
-                # Independent stages may provide USD output rather than the readback API.
+            elif self.private_stage or self.native_usd_output:
+                # Read genuine results from the stage populated by native fetch_results.
                 prim = self.stage.GetPrimAtPath(ROOT + "/" + path)
                 mat = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
                 xf = Gf.Transform(mat)
@@ -349,6 +415,8 @@ class NativePhysics:
                 if self.mode != "legacy-running-guard" or (self._source_unchanged() and not native_timeline_playing()):
                     self.detach()
         finally:
+            if self.simulation_layer_set and self._source_unchanged() and not native_timeline_playing():
+                self.physx.set_simulation_layer("")
             if self.private_stage and self.stage is not None:
                 self.cache.Erase(self.stage)
             self.sid = self.stage = None
@@ -408,9 +476,10 @@ class Runtime:
             sizes[path] = [float(v) for v in prim.GetAttribute("xformOp:scale").Get()]
         tray = stage.GetPrimAtPath(PREFIX + "/Tray")
         top = float(tray.GetAttribute("xformOp:translate").Get()[2]) + float(tray.GetAttribute("xformOp:scale").Get()[2])/2
-        self.engine = NativePhysics(stage, r["layer"]) if engine == "physx" else BasicPhysics(poses, top, sizes)
+        before = r["layer"].ExportToString()
+        self.engine = NativePhysics(stage, r) if engine == "physx" else BasicPhysics(poses, top, sizes)
         self.sid, self.engine_name, self.duration = sid, engine, duration
-        self.before = r["layer"].ExportToString()
+        self.before = before
         self.run_digest = r["digest"]
         r["undo"] = (r["undo"] + [self.before])[-HISTORY:]
         self.frame = 0
@@ -440,6 +509,8 @@ class Runtime:
                 self.accumulator -= DT
                 self.frame += 1
                 self.engine.step(DT, self.frame*DT)
+                if getattr(self.engine, "native_usd_output", False):
+                    self.run_digest = self.engine.record["digest"]
                 if self.frame % 6 == 0:
                     self.publish(stage, sid, twin)
                 if self.frame >= self.duration*60:
@@ -473,8 +544,9 @@ class Runtime:
         backup.TransferContent(r["layer"])
         try:
             with Usd.EditContext(stage, r["layer"]):
-                for path, (p, rot) in poses.items():
-                    _transform(stage.GetPrimAtPath(ROOT+"/"+path), {"position": p, "rotation": rot})
+                if not getattr(self.engine, "native_usd_output", False):
+                    for path, (p, rot) in poses.items():
+                        _transform(stage.GetPrimAtPath(ROOT+"/"+path), {"position": p, "rotation": rot})
                 step = self.initial_step + self.frame // 15
                 if step != self.telemetry_step:
                     self.readings = twin._telemetry(stage, step)
@@ -510,6 +582,8 @@ class Runtime:
             for _ in range(min(count, self.duration*60-self.frame)):
                 self.frame += 1
                 self.engine.step(DT, self.frame*DT)
+                if getattr(self.engine, "native_usd_output", False):
+                    self.run_digest = self.engine.record["digest"]
             if self.frame >= self.duration*60:
                 return self.finish(stage, sid, twin)
             self.publish(stage, sid, twin)

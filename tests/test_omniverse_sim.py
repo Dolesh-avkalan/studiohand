@@ -128,6 +128,39 @@ class RuntimeContracts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"usable native stage ID"):
                 sim.host_stage_id(source)
 
+    def test_native_usd_output_only_accepts_rigid_body_changes(self):
+        class FakeLayer:
+            def __init__(self):
+                self.pose, self.other = 1.4, "keep"
+            def TransferContent(self, other):
+                self.pose, self.other = other.pose, other.other
+        class Context:
+            def __init__(self, stage, layer): pass
+            def __enter__(self): return self
+            def __exit__(self, *err): pass
+        pxr = types.ModuleType("pxr")
+        pxr.Sdf = types.SimpleNamespace(Layer=types.SimpleNamespace(CreateAnonymous=lambda n: FakeLayer()))
+        pxr.Usd = types.SimpleNamespace(EditContext=Context)
+        layer = FakeLayer()
+        digest = lambda l: str((l.pose, l.other))
+        engine = sim.NativePhysics.__new__(sim.NativePhysics)
+        engine.host_layer, engine.stage = layer, object()
+        engine.record = {"digest":digest(layer)}
+        with patch.dict(sys.modules, {"pxr":pxr}), patch.object(sim,"host_physics_scope"), \
+                patch.object(sim,"_digest",digest), patch.object(sim,"native_output_signature",lambda l:l.other):
+            engine._host_write(lambda: setattr(layer,"pose",.595))
+            self.assertEqual(layer.pose,.595)
+            self.assertEqual(engine.record["digest"],digest(layer))
+            with self.assertRaisesRegex(ValueError,"unexpected USD edit"):
+                engine._host_write(lambda: setattr(layer,"other","changed"))
+            self.assertEqual(layer.other,"keep")
+            self.assertEqual(engine.record["digest"],digest(layer))
+            layer.other = "external edit"
+            with self.assertRaisesRegex(ValueError,"outside native simulation"):
+                engine._host_write(lambda: setattr(layer,"pose",0))
+            self.assertEqual(layer.other,"external edit")
+            self.assertEqual(layer.pose,.595)
+
     def test_physics_core_compatibility(self):
         state = {"attached": 0, "steps": 0}
         legacy = types.SimpleNamespace()  # older ownership method absent
@@ -180,6 +213,22 @@ except ImportError:
 
 @unittest.skipUnless(Usd is not None,"OpenUSD unavailable")
 class LiveUSD(unittest.TestCase):
+    def test_native_scope_signature(self):
+        from pxr import Gf
+        stage = Usd.Stage.CreateInMemory()
+        t = twin.ManagedTwin()
+        t.transact(stage,SID,twin.demo_ops(),demo=True)
+        t.transact(stage,SID,sim.physics_ops(),physics=True)
+        layer = t.record["layer"]
+        before = sim.native_output_signature(layer)
+        with Usd.EditContext(stage,layer):
+            crate = stage.GetPrimAtPath(twin.ROOT+"/Physics/Crate0")
+            crate.GetAttribute("xformOp:translate").Set(Gf.Vec3d(0,0,1))
+        self.assertEqual(before,sim.native_output_signature(layer))
+        with Usd.EditContext(stage,layer):
+            crate.GetAttribute("physics:mass").Set(3.)
+        self.assertNotEqual(before,sim.native_output_signature(layer))
+
     def test_authored_schema_basic_runtime(self):
         stage = Usd.Stage.CreateInMemory()
         t = twin.ManagedTwin()
