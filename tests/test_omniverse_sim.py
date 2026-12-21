@@ -62,6 +62,31 @@ class RuntimeContracts(unittest.TestCase):
         twin.validate_ops(sim.physics_ops())
         self.assertEqual(len(sim.physics_ops()),5)
 
+    def test_physics_core_compatibility(self):
+        state = {"attached": 0, "steps": 0}
+        legacy = types.SimpleNamespace()  # older ownership method absent
+        registry = types.SimpleNamespace(get_simulation_ids=lambda: [42],
+                                         get_simulation_name=lambda i: "PhysX")
+        def init(i, sid): state["attached"] = sid
+        def close(i): state["attached"] = 0
+        def advance(i, dt, t): state["steps"] += 1
+        core = types.SimpleNamespace(get_attached_stage=lambda i: state["attached"],
+                                      initialize=init, close=close, simulate=advance)
+        physx = types.SimpleNamespace(get_physx_simulation_interface=lambda: legacy)
+        umbrella = types.SimpleNamespace(get_physics_interface=lambda: registry,
+                                          get_physics_simulation_interface=lambda: core)
+        with patch.dict(sys.modules, {"omni.physx": physx, "omni.physics.core": umbrella}):
+            mode, get, attach, detach, step, fetch = sim.native_api()
+            self.assertEqual(mode, "physics-core")
+            self.assertEqual(get(), 0)
+            attach(1234)
+            self.assertEqual(get(), 1234)
+            step(1/60, 1/60)
+            fetch()
+            self.assertEqual(state["steps"],1)
+            detach()
+            self.assertEqual(get(),0)
+
     def test_permissions(self):
         self.assertEqual(adapter.validate("omniverse", {"action":"sim_status"}), ("sim_status",{}))
         self.assertIsNone(mcpserver.refuse(["omniverse","sim_status"],True))

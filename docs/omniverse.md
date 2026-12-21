@@ -44,7 +44,7 @@ Copy-Item -Recurse -Force .\omniverse_addon\studiohand.omniverse\* C:\OmniverseK
 C:\StudiohandDev\.venv\Scripts\python.exe C:\StudiohandDev\app\main.py
 ```
 
-Launch Kit as above in another PowerShell. Confirm `adapter_version` is `0.3.0` in status. Replace ID below with the current stage ID, and export only to an approved project location.
+Launch Kit as above in another PowerShell. Confirm `adapter_version` is `0.3.1` in status. Replace ID below with the current stage ID, and export only to an approved project location.
 
 ```text
 studiohand omniverse build --stage-id ID --why "Build three-station manufacturing demo"
@@ -72,6 +72,8 @@ Paths are relative to /StudiohandTwin, with the Materials namespace reserved. Cr
 
 ## Real-time simulation and physics (v0.3)
 
+The v0.3 live Kit 111.1 EA2 smoke verified in-memory viewport capture, USD physics schema authoring, basic solver gravity/collision, continuous telemetry, pause/resume/single-step/stop/reset and export. Native PhysX was installed but the older ownership API was missing; v0.3.1 adds a compatibility path, which requires a new live test.
+
 Viewport capture now prefers a bounded, LDR color-buffer callback instead of Kit's file writer. It encodes PNG in memory, downsamples if needed, and captures the viewport rather than the desktop. File capture remains a compatibility fallback for Kit versions without buffer capture.
 
 For the simulation demo, build the managed twin first, leaving Kit's native timeline stopped. Use the stage ID from status:
@@ -87,7 +89,7 @@ studiohand omniverse sim_stop --stage-id ID --why "Preserve final simulation sta
 studiohand omniverse sim_reset --stage-id ID --why "Restore the pre-run layer"
 ```
 
-Physics setup authors OpenUSD physics schemas with a static collision tray, three dynamic rigid bodies, mass, gravity and collision ownership. Native PhysX uses an independent in-memory, meter-based Z-up stage through the Kit physics simulation interface, mirrors its actual rigid-body poses into the live managed layer and does not seize an already attached PhysX stage. If PhysX is not available, enable the approved `omni.physx` extension in Kit (e.g. add `--enable omni.physx` to the launch command; some SDK builds may require downloading the extension). Alternatively explicitly select `--engine basic`: this limited software solver models downward gravity and restitution against a flat tray, not native PhysX or general collision dynamics. No silent fallback occurs. The conveyor/telemetry animation is deterministic synthetic data, not physically simulated conveyor contacts or real equipment telemetry.
+Physics setup authors OpenUSD physics schemas with a static collision tray, three dynamic rigid bodies, mass, gravity and collision ownership. Native PhysX uses an independent in-memory, meter-based Z-up stage (v0.3.1 adds compatibility probes for the newer physics-core umbrella API) through the Kit physics simulation interface, mirrors its actual rigid-body poses into the live managed layer and does not seize an already attached PhysX stage. If PhysX is not available, enable the approved `omni.physx` extension in Kit (e.g. add `--enable omni.physx` to the launch command; some SDK builds may require downloading the extension). Alternatively explicitly select `--engine basic`: this limited software solver models downward gravity and restitution against a flat tray, not native PhysX or general collision dynamics. No silent fallback occurs. The conveyor/telemetry animation is deterministic synthetic data, not physically simulated conveyor contacts or real equipment telemetry.
 
 The physics clock advances in fixed 1/60-second steps, with bounded catch-up per Kit update. Crates are mirrored at roughly 10 Hz and telemetry at approximately 4 Hz; rendering and load may affect wall-clock speed. A run stops after at most 120 simulated seconds. Pause freezes the clock; single-step requires paused state. Stop releases the engine and retains the last pose; reset restores the snapshot taken before start. Changes are isolated in the existing managed layer; other authoring commands are refused during active/paused simulation, export requires pause or stop, and a stage change/native timeline playback stops the runtime. One run is one undoable transaction. Real-time simulation is currently a prototype and not a certified engineering solver.
 

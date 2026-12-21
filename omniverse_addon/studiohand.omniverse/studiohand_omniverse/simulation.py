@@ -80,20 +80,69 @@ class BasicPhysics:
         pass
 
 
+def native_api():
+    """Resolve both old PhysX bindings and the newer physics-core umbrella API."""
+    from omni.physx import get_physx_simulation_interface
+    legacy = get_physx_simulation_interface()
+    old = ("get_attached_stage", "attach_stage", "detach_stage", "simulate", "fetch_results")
+    if all(callable(getattr(legacy, n, None)) for n in old):
+        return ("legacy", legacy.get_attached_stage, legacy.attach_stage,
+                legacy.detach_stage, legacy.simulate, legacy.fetch_results)
+    try:
+        from omni.physics.core import get_physics_interface, get_physics_simulation_interface as get_core
+        registry, core = get_physics_interface(), get_core()
+        ids = [i for i in registry.get_simulation_ids()
+               if "physx" in str(registry.get_simulation_name(i)).lower()]
+        if len(ids) != 1:
+            raise ValueError("cannot identify a unique registered PhysX simulation")
+        sim_id = ids[0]
+        getter = getattr(core, "get_attached_stage", None)
+        if callable(getter):
+            # Most umbrella methods use a registered simulation ID.
+            try:
+                getter(sim_id)
+                get = lambda: getter(sim_id)
+            except TypeError:
+                getter()
+                get = getter
+        else:
+            definition = registry.get_simulation(sim_id)
+            getter = definition.simulation_fns.get_attached_stage
+            if not callable(getter):
+                raise ValueError("physics-core ownership probe unavailable")
+            getter()
+            get = getter
+        if all(callable(getattr(core, name, None)) for name in ("initialize", "close", "simulate")):
+            return ("physics-core", get, lambda sid: core.initialize(sim_id, sid),
+                    lambda: core.close(sim_id), lambda dt,t: core.simulate(sim_id,dt,t), lambda: None)
+        if all(callable(getattr(legacy, name, None)) for name in old[1:]):
+            return ("legacy+physics-core ownership", get, legacy.attach_stage,
+                    legacy.detach_stage, legacy.simulate, legacy.fetch_results)
+        raise ValueError("no supported native physics stepping interface")
+    except (ImportError, AttributeError, TypeError, RuntimeError) as exc:
+        raise ValueError("PhysX API compatibility probe failed: " + str(exc)[:200]) from None
+
+
+def native_diagnostic():
+    try:
+        mode, get, *_ = native_api()
+        return {"interface": mode, "attached": get() not in (None, 0, -1, 2**64-1)}
+    except Exception as exc:
+        return {"interface": None, "error": str(exc)[:300]}
+
+
 class NativePhysics:
     def __init__(self, source):
         from pxr import Usd, UsdGeom, UsdUtils
         try:
-            from omni.physx import get_physx_simulation_interface, get_physx_interface
+            from omni.physx import get_physx_interface
         except ImportError:
             raise ValueError("PhysX is unavailable; enable omni.physx in Kit or explicitly choose basic")
-        self.psi = get_physx_simulation_interface()
+        self.mode, self.attached, self.attach, self.detach, self.advance, self.fetch = native_api()
         self.physx = get_physx_interface()
         self.cache = UsdUtils.StageCache.Get()
         self.stage = self.sid = None
-        if not hasattr(self.psi, "get_attached_stage"):
-            raise ValueError("this PhysX version cannot verify exclusive simulation ownership")
-        if self.psi.get_attached_stage() not in (0, -1, 2**64-1, None):
+        if self.attached() not in (0, -1, 2**64-1, None):
             raise ValueError("PhysX already has an attached stage; stop native simulation before starting Studiohand physics")
         try:
             self.stage = Usd.Stage.CreateInMemory()
@@ -112,36 +161,46 @@ class NativePhysics:
             author_physics(self.stage)
             self.cache.Insert(self.stage)
             self.sid = self.cache.GetId(self.stage).ToLongInt()
-            self.psi.attach_stage(self.sid)
-            if self.psi.get_attached_stage() != self.sid:
+            self.attach(self.sid)
+            if self.attached() != self.sid:
                 raise ValueError("PhysX could not attach the isolated simulation stage")
         except BaseException:
             self.close()
             raise
 
     def step(self, dt, elapsed):
-        if self.psi.get_attached_stage() != self.sid:
+        if self.attached() != self.sid:
             raise ValueError("PhysX simulation ownership changed")
-        self.psi.simulate(dt, elapsed)
-        self.psi.fetch_results()
+        self.advance(dt, elapsed)
+        self.fetch()
 
     def positions(self):
-        from pxr import Gf
+        from pxr import Gf, Usd, UsdGeom
         result = {}
         for path in CRATES:
-            info = self.physx.get_rigidbody_transformation(ROOT + "/" + path)
-            if not info.get("ret_val"):
-                raise ValueError("PhysX did not report a simulated crate transform")
-            x,y,z,w = info["rotation"]
-            rotation = Gf.Rotation(Gf.Quatd(w, Gf.Vec3d(x,y,z)))
+            if callable(getattr(self.physx, "get_rigidbody_transformation", None)):
+                info = self.physx.get_rigidbody_transformation(ROOT + "/" + path)
+            else:
+                info = None
+            if info and info.get("ret_val"):
+                x,y,z,w = info["rotation"]
+                rotation = Gf.Rotation(Gf.Quatd(w, Gf.Vec3d(x,y,z)))
+                pos = info["position"]
+            else:
+                # Read only the independent physics stage's output, not the mirrored
+                # live stage. The native engine writes poses to USD by default.
+                prim = self.stage.GetPrimAtPath(ROOT + "/" + path)
+                mat = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+                xf = Gf.Transform(mat)
+                pos, rotation = xf.GetTranslation(), xf.GetRotation()
             xyz = rotation.Decompose(Gf.Vec3d(1,0,0), Gf.Vec3d(0,1,0), Gf.Vec3d(0,0,1))
-            result[path] = ([float(v) for v in info["position"]], [float(v) for v in xyz])
+            result[path] = ([float(v) for v in pos], [float(v) for v in xyz])
         return result
 
     def close(self):
         try:
-            if self.sid is not None and self.psi.get_attached_stage() == self.sid:
-                self.psi.detach_stage()
+            if self.sid is not None and self.attached() == self.sid:
+                self.detach()
         finally:
             if self.stage is not None:
                 self.cache.Erase(self.stage)
@@ -167,6 +226,7 @@ class Runtime:
 
     def status(self):
         return {"state": self.state, "engine": self.engine_name, "physx_available": engine_available(),
+                "native_api": native_diagnostic() if engine_available() else None,
                 "stage_id": self.sid, "elapsed_sim_seconds": round(self.frame*DT, 3),
                 "duration_seconds": self.duration, "physics_steps": self.frame,
                 "telemetry_step": self.telemetry_step, "simulated_telemetry": self.readings,
