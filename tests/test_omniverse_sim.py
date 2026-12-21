@@ -62,6 +62,35 @@ class RuntimeContracts(unittest.TestCase):
         twin.validate_ops(sim.physics_ops())
         self.assertEqual(len(sim.physics_ops()),5)
 
+    def test_legacy_running_guard(self):
+        state = {"running": False, "steps": 0}
+        def attach(sid):
+            state["running"] = True
+            return True
+        def detach(): state["running"] = False
+        def step(dt, elapsed): state["steps"] += 1
+        legacy = types.SimpleNamespace(attach_stage=attach, detach_stage=detach,
+                                        simulate=step, fetch_results=lambda: None)
+        physx = types.SimpleNamespace(is_running=lambda: state["running"])
+        module = types.SimpleNamespace(get_physx_simulation_interface=lambda: legacy,
+                                       get_physx_interface=lambda: physx)
+        with patch.dict(sys.modules, {"omni.physx": module}):
+            mode, get, acquire, release, advance, fetch = sim.native_api()
+            self.assertEqual(mode, "legacy-running-guard")
+            self.assertEqual(get(), 0)
+            state["running"] = True
+            self.assertEqual(get(), -2)
+            with self.assertRaises(ValueError):
+                acquire(42)
+            state["running"] = False
+            acquire(42)
+            self.assertEqual(get(), 42)
+            advance(1/60, 1/60)
+            fetch()
+            self.assertEqual(state["steps"], 1)
+            release()
+            self.assertEqual(get(), 0)
+
     def test_physics_core_compatibility(self):
         state = {"attached": 0, "steps": 0}
         legacy = types.SimpleNamespace()  # older ownership method absent

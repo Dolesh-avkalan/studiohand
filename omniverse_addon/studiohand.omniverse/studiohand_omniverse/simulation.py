@@ -88,6 +88,46 @@ def native_api():
     if all(callable(getattr(legacy, n, None)) for n in old):
         return ("legacy", legacy.get_attached_stage, legacy.attach_stage,
                 legacy.detach_stage, legacy.simulate, legacy.fetch_results)
+    # Some Kit builds expose the manual simulation interface without its
+    # stage-ID getter. PhysX.is_running() explicitly covers both timeline
+    # playback and manually attached stages, so it is a safe acquisition guard.
+    try:
+        from omni.physx import get_physx_interface
+        physx = get_physx_interface()
+        running = getattr(physx, "is_running", None)
+    except (ImportError, RuntimeError):
+        running = None
+    if callable(running) and all(callable(getattr(legacy, n, None)) for n in old[1:]):
+        owned = {"sid": None}
+
+        def attached():
+            if not running():
+                owned["sid"] = None
+                return 0
+            return owned["sid"] if owned["sid"] is not None else -2
+
+        def attach(sid):
+            if running():
+                raise ValueError("PhysX is already running; refusing to attach over another simulation")
+            accepted = legacy.attach_stage(sid)
+            if accepted is False:
+                raise ValueError("PhysX refused to attach the private stage")
+            if not running():
+                # Clean up a successful acquisition that failed its postcondition.
+                # We just verified idle and acquired on Kit's update thread.
+                if accepted is True:
+                    legacy.detach_stage()
+                raise ValueError("PhysX did not report a running attached simulation")
+            owned["sid"] = sid
+
+        def detach():
+            if owned["sid"] is not None and running():
+                legacy.detach_stage()
+            owned["sid"] = None
+
+        return ("legacy-running-guard", attached, attach, detach,
+                legacy.simulate, legacy.fetch_results)
+
     try:
         from omni.physics.core import get_physics_interface, get_physics_simulation_interface as get_core
         registry, core = get_physics_interface(), get_core()
@@ -128,7 +168,17 @@ def native_diagnostic():
         mode, get, *_ = native_api()
         return {"interface": mode, "attached": get() not in (None, 0, -1, 2**64-1)}
     except Exception as exc:
-        return {"interface": None, "error": str(exc)[:300]}
+        diagnostic = {"interface": None, "error": str(exc)[:300]}
+        try:
+            from omni.physx import get_physx_interface, get_physx_simulation_interface
+            legacy, physx = get_physx_simulation_interface(), get_physx_interface()
+            diagnostic["legacy_methods"] = {n: callable(getattr(legacy,n,None)) for n in
+                ("get_attached_stage","attach_stage","detach_stage","simulate","fetch_results")}
+            diagnostic["physx_methods"] = {n: callable(getattr(physx,n,None)) for n in
+                ("is_running","start_simulation","update_simulation","reset_simulation","get_rigidbody_transformation")}
+        except Exception:
+            pass
+        return diagnostic
 
 
 class NativePhysics:
@@ -141,6 +191,7 @@ class NativePhysics:
         self.mode, self.attached, self.attach, self.detach, self.advance, self.fetch = native_api()
         self.physx = get_physx_interface()
         self.cache = UsdUtils.StageCache.Get()
+        self.source_ids = (source.GetRootLayer().identifier, source.GetSessionLayer().identifier)
         self.stage = self.sid = None
         if self.attached() not in (0, -1, 2**64-1, None):
             raise ValueError("PhysX already has an attached stage; stop native simulation before starting Studiohand physics")
@@ -168,8 +219,14 @@ class NativePhysics:
             self.close()
             raise
 
+    def _source_unchanged(self):
+        import omni.usd
+        source = omni.usd.get_context().get_stage()
+        return source is not None and (source.GetRootLayer().identifier,
+                                      source.GetSessionLayer().identifier) == self.source_ids
+
     def step(self, dt, elapsed):
-        if self.attached() != self.sid:
+        if self.attached() != self.sid or not self._source_unchanged() or native_timeline_playing():
             raise ValueError("PhysX simulation ownership changed")
         self.advance(dt, elapsed)
         self.fetch()
@@ -200,7 +257,10 @@ class NativePhysics:
     def close(self):
         try:
             if self.sid is not None and self.attached() == self.sid:
-                self.detach()
+                # With old bindings we cannot identify an attachment established
+                # by external code. Never detach after a context/timeline takeover.
+                if self.mode != "legacy-running-guard" or (self._source_unchanged() and not native_timeline_playing()):
+                    self.detach()
         finally:
             if self.stage is not None:
                 self.cache.Erase(self.stage)
