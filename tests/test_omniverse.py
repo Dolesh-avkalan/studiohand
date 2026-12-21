@@ -159,7 +159,7 @@ class ViewportCapture(unittest.IsolatedAsyncioTestCase):
             return c
         util = SimpleNamespace(get_active_viewport=lambda: "viewport", capture_viewport_to_file=capture)
         with patch.dict(sys.modules, {"omni.kit.viewport.utility": util}):
-            result = await stage_api.StageAPI(FakeStage).shot()
+            result = await stage_api.StageAPI(FakeStage)._shot_file()
         self.assertEqual(base64.b64decode(result["image_b64"]), expected)
         self.assertEqual(seen, ["viewport", 5])
 
@@ -174,7 +174,7 @@ class ViewportCapture(unittest.IsolatedAsyncioTestCase):
         util = SimpleNamespace(get_active_viewport=lambda: "viewport", capture_viewport_to_file=capture)
         with patch.dict(sys.modules, {"omni.kit.viewport.utility": util}):
             with self.assertRaisesRegex(ValueError, "did not return a PNG"):
-                await stage_api.StageAPI(FakeStage).shot()
+                await stage_api.StageAPI(FakeStage)._shot_file()
 
 
 class LiveTransport(unittest.TestCase):

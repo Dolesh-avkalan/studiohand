@@ -228,7 +228,7 @@ class ManagedTwin:
             raise ValueError("another USD layer also authors the managed root; refusing to overwrite")
         return r
 
-    def transact(self, stage, sid, operations, *, demo=False, tick=None):
+    def transact(self, stage, sid, operations, *, demo=False, tick=None, physics=False):
         from pxr import Gf, Sdf, Usd, UsdGeom
         r = self._current(stage, sid, required=False)
         if demo and r:
@@ -254,6 +254,9 @@ class ManagedTwin:
             root.SetCustomDataByKey("studiohandTwin", "simulated manufacturing cell")
         if operations:
             author_ops(draft, operations)
+        if physics:
+            from .simulation import author_physics
+            author_physics(draft)
         readings = self._telemetry(draft, 0 if demo else tick) if demo or tick is not None else None
         count = sum(1 for _ in draft.Traverse())
         if count > MAX_PRIMS:

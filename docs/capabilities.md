@@ -28,7 +28,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 
 | capability | use when | example | since |
 |---|---|---|---|
-| `omniverse` (omniverse) | inspect and capture the live Omniverse Kit stage, build/edit a managed digital twin, simulate telemetry, undo or export USD | `omniverse scene --limit 20` | 0.1 |
+| `omniverse` (omniverse) | inspect and capture the live Omniverse Kit stage, build/edit a managed digital twin, simulate telemetry and physics, undo or export USD | `omniverse scene --limit 20` | 0.1 |
 | `shot-render` (shot) | see what the camera sees, at one or several frames, in one call; or the viewport / window as the user sees it | `shot --mode render --frames 1-90:15 --scale 25 [--camera C]` | 0.1 |
 | `shot-focus` (shot) | a small detail (hand, finger, face, prop) is a few pixels in the camera render; look at it close up before judging it | `shot --focus "Armature:J_Bip_L_Hand+" --frame 30 [--view front] [--size 800]` | 0.1 |
 | `shot-onion` (shot) | judge a movement's path or smoothness in one image | `shot --frames 120-150:5 --onion [--focus "Armature:J_Bip_R_Hand+"]` | 0.1 |
@@ -73,12 +73,17 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 
 ### omniverse
 
-- `status | scene | inspect | shot`: read live stage, list prims, inspect attributes and capture the viewport (tier A)
+- `status | scene | inspect | shot | sim_status`: read live stage, list prims, inspect attributes, capture the viewport and monitor simulation (tier A)
 - `preview | build | edit | tick | undo | frame`: create a session-layer preview, build a manufacturing cell, apply structured operations, simulate telemetry, undo one managed transaction or frame an existing prim (tier B)
+- `physics_setup`: add isolated collision tray and three rigid body crates to the managed twin (tier B)
+- `sim_start | sim_pause | sim_resume | sim_step | sim_stop | sim_reset`: run or control fixed-step physics and simulated telemetry (tier B)
+- `--engine physx|basic`: sim_start: native PhysX by default; basic is explicit limited gravity/plane collision
+- `--duration N`: sim_start: maximum simulated seconds (1–120, default 30)
+- `--count N`: sim_step: number of fixed steps while paused (1–60, default 1)
 - `export`: export the managed layer as a new USDA file (tier C)
 - `--limit N`: scene: 1–200 prims
 - `--prim PATH`: inspect: absolute USD prim path
-- `--stage-id ID`: preview: stage ID from status; refuses if the user switched stages
+- `--stage-id ID`: stage ID from status for all mutations; refuses if the user switched stages
 - `--name NAME`: preview: unique USD identifier; /StudiohandPreview_NAME must not exist
 - `--shape cube|sphere`: preview primitive (cube or sphere)
 - `--position X Y Z`: preview: position in stage units

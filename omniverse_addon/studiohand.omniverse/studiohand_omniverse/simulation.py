@@ -1,0 +1,355 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Bounded real-time simulation in a privately owned stage; mirrors poses to the twin."""
+import math
+import time
+
+from .twin import ROOT, STATIONS, HISTORY, author_ops, _digest, _transform, simulated_readings
+
+PREFIX = ROOT + "/Physics"
+CRATES = [f"Physics/Crate{i}" for i in range(3)]
+DT = 1 / 60
+MAX_SECONDS = 120
+
+
+def physics_ops():
+    ops = [{"op": "create", "path": "Physics", "kind": "group"}]
+    ops.append({"op": "create", "path": "Physics/Tray", "kind": "cube", "position": [0, 2.45, .16],
+                "scale": [4.1, 1.35, .32], "rotation": [0,0,0], "color": [.23, .29, .32], "metallic": .4})
+    for i, p in enumerate(CRATES):
+        ops.append({"op": "create", "path": p, "kind": "cube",
+                    "position": [-1.1 + i*1.1, 2.45, 1.4+i*.48],
+                    "scale": [.55, .55, .55], "rotation": [0,0,0], "color": [.87, .51, .15]})
+    return ops
+
+
+def author_physics(stage):
+    from pxr import Gf, UsdGeom, UsdPhysics
+    scene = UsdPhysics.Scene.Define(stage, PREFIX + "/Scene")
+    up = str(UsdGeom.GetStageUpAxis(stage))
+    scene.CreateGravityDirectionAttr(Gf.Vec3f(0, -1, 0) if up == "Y" else Gf.Vec3f(0, 0, -1))
+    scene.CreateGravityMagnitudeAttr(9.81 / UsdGeom.GetStageMetersPerUnit(stage))
+    for path in ["Physics/Tray", *CRATES]:
+        prim = stage.GetPrimAtPath(ROOT + "/" + path)
+        col = UsdPhysics.CollisionAPI.Apply(prim)
+        col.CreateCollisionEnabledAttr(True)
+        col.CreateSimulationOwnerRel().SetTargets([scene.GetPath()])
+        if path in CRATES:
+            body = UsdPhysics.RigidBodyAPI.Apply(prim)
+            body.CreateRigidBodyEnabledAttr(True)
+            body.CreateKinematicEnabledAttr(False)
+            body.CreateSimulationOwnerRel().SetTargets([scene.GetPath()])
+            UsdPhysics.MassAPI.Apply(prim).CreateMassAttr(2.0)
+
+
+def engine_available():
+    try:
+        from omni.physx import get_physx_simulation_interface
+        return callable(get_physx_simulation_interface)
+    except (ImportError, RuntimeError):
+        return False
+
+
+def native_timeline_playing():
+    try:
+        import omni.timeline
+        return omni.timeline.get_timeline_interface().is_playing()
+    except ImportError:
+        return False
+
+
+class BasicPhysics:
+    """Independent, deliberately limited gravity/plane collision solver (not PhysX)."""
+    def __init__(self, poses, tray_top, sizes):
+        self.poses = {k: [list(p), [0.,0.,0.], list(r)] for k,(p,r) in poses.items()}
+        self.floor = tray_top
+        self.sizes = sizes
+
+    def step(self, dt, elapsed):
+        for path, (p, v, r) in self.poses.items():
+            v[2] -= 9.81*dt
+            p[2] += v[2]*dt
+            bound = self.floor + self.sizes[path][2]/2
+            if p[2] < bound:
+                p[2] = bound
+                v[2] = -v[2] * .20 if v[2] < -.25 else 0.
+
+    def positions(self):
+        return {k: (list(p), list(r)) for k,(p,v,r) in self.poses.items()}
+
+    def close(self):
+        pass
+
+
+class NativePhysics:
+    def __init__(self, source):
+        from pxr import Usd, UsdGeom, UsdUtils
+        try:
+            from omni.physx import get_physx_simulation_interface, get_physx_interface
+        except ImportError:
+            raise ValueError("PhysX is unavailable; enable omni.physx in Kit or explicitly choose basic")
+        self.psi = get_physx_simulation_interface()
+        self.physx = get_physx_interface()
+        self.cache = UsdUtils.StageCache.Get()
+        self.stage = self.sid = None
+        if not hasattr(self.psi, "get_attached_stage"):
+            raise ValueError("this PhysX version cannot verify exclusive simulation ownership")
+        if self.psi.get_attached_stage() not in (0, -1, 2**64-1, None):
+            raise ValueError("PhysX already has an attached stage; stop native simulation before starting Studiohand physics")
+        try:
+            self.stage = Usd.Stage.CreateInMemory()
+            UsdGeom.SetStageUpAxis(self.stage, UsdGeom.Tokens.z)
+            UsdGeom.SetStageMetersPerUnit(self.stage, 1.)
+            UsdGeom.Xform.Define(self.stage, ROOT)
+            ops = physics_ops()
+            for op in ops:
+                prim = source.GetPrimAtPath(ROOT + "/" + op["path"])
+                for field, attr in (("position","translate"),("rotation","rotateXYZ"),("scale","scale")):
+                    attribute = prim.GetAttribute("xformOp:"+attr)
+                    value = attribute.Get() if attribute else None
+                    if value is not None:
+                        op[field] = [float(x) for x in value]
+            author_ops(self.stage, ops)
+            author_physics(self.stage)
+            self.cache.Insert(self.stage)
+            self.sid = self.cache.GetId(self.stage).ToLongInt()
+            self.psi.attach_stage(self.sid)
+            if self.psi.get_attached_stage() != self.sid:
+                raise ValueError("PhysX could not attach the isolated simulation stage")
+        except BaseException:
+            self.close()
+            raise
+
+    def step(self, dt, elapsed):
+        if self.psi.get_attached_stage() != self.sid:
+            raise ValueError("PhysX simulation ownership changed")
+        self.psi.simulate(dt, elapsed)
+        self.psi.fetch_results()
+
+    def positions(self):
+        from pxr import Gf
+        result = {}
+        for path in CRATES:
+            info = self.physx.get_rigidbody_transformation(ROOT + "/" + path)
+            if not info.get("ret_val"):
+                raise ValueError("PhysX did not report a simulated crate transform")
+            x,y,z,w = info["rotation"]
+            rotation = Gf.Rotation(Gf.Quatd(w, Gf.Vec3d(x,y,z)))
+            xyz = rotation.Decompose(Gf.Vec3d(1,0,0), Gf.Vec3d(0,1,0), Gf.Vec3d(0,0,1))
+            result[path] = ([float(v) for v in info["position"]], [float(v) for v in xyz])
+        return result
+
+    def close(self):
+        try:
+            if self.sid is not None and self.psi.get_attached_stage() == self.sid:
+                self.psi.detach_stage()
+        finally:
+            if self.stage is not None:
+                self.cache.Erase(self.stage)
+            self.sid = self.stage = None
+
+
+class Runtime:
+    def __init__(self):
+        self.state = "idle"
+        self.engine_name = None
+        self.engine = None
+        self.sid = None
+        self.frame = self.telemetry_step = 0
+        self.duration = 0
+        self.before = None
+        self.run_digest = None
+        self.initial = {}
+        self.initial_step = 0
+        self.poses = {}
+        self.last = self.accumulator = 0.
+        self.error = None
+        self.readings = None
+
+    def status(self):
+        return {"state": self.state, "engine": self.engine_name, "physx_available": engine_available(),
+                "stage_id": self.sid, "elapsed_sim_seconds": round(self.frame*DT, 3),
+                "duration_seconds": self.duration, "physics_steps": self.frame,
+                "telemetry_step": self.telemetry_step, "simulated_telemetry": self.readings,
+                "crate_poses_m": self.poses, "initial_crate_poses_m": self.initial, "error": self.error}
+
+    def _release(self):
+        if self.engine is not None:
+            engine, self.engine = self.engine, None
+            engine.close()
+
+    def start(self, stage, sid, twin, engine, duration):
+        if self.state in ("running", "paused"):
+            raise ValueError("pause/resume, stop or reset the existing simulation first")
+        if native_timeline_playing():
+            raise ValueError("pause Kit's native timeline before using Studiohand simulation")
+        r = twin._current(stage, sid)
+        if not stage.GetPrimAtPath(PREFIX + "/Scene"):
+            raise ValueError("run omniverse physics_setup first")
+        if engine not in ("physx", "basic") or type(duration) is not int or not 1 <= duration <= MAX_SECONDS:
+            raise ValueError("engine must be physx or basic; duration 1–120 seconds")
+        required = [f"{ROOT}/Machines/{s}{suffix}" for s in STATIONS for suffix in ("", "/Indicator")]
+        required += [PREFIX + "/Tray", *[ROOT + "/" + p for p in CRATES]]
+        for path in required:
+            prim = stage.GetPrimAtPath(path)
+            if not prim or any(spec.layer != r["layer"] for spec in prim.GetPrimStack()):
+                raise ValueError("simulation requires the complete unmodified managed factory prims")
+        poses, sizes = {}, {}
+        for path in CRATES:
+            prim = stage.GetPrimAtPath(ROOT + "/" + path)
+            poses[path] = ([float(v) for v in prim.GetAttribute("xformOp:translate").Get()],
+                           [float(v) for v in prim.GetAttribute("xformOp:rotateXYZ").Get()])
+            sizes[path] = [float(v) for v in prim.GetAttribute("xformOp:scale").Get()]
+        tray = stage.GetPrimAtPath(PREFIX + "/Tray")
+        top = float(tray.GetAttribute("xformOp:translate").Get()[2]) + float(tray.GetAttribute("xformOp:scale").Get()[2])/2
+        self.engine = NativePhysics(stage) if engine == "physx" else BasicPhysics(poses, top, sizes)
+        self.sid, self.engine_name, self.duration = sid, engine, duration
+        self.before = r["layer"].ExportToString()
+        self.run_digest = r["digest"]
+        r["undo"] = (r["undo"] + [self.before])[-HISTORY:]
+        self.frame = 0
+        self.initial_step = stage.GetPrimAtPath(ROOT).GetAttribute("studiohand:simulationStep").Get() or 0
+        self.telemetry_step = self.initial_step
+        self.poses, self.initial = poses, poses
+        self.readings = simulated_readings(self.initial_step)
+        self.error = None
+        self.last, self.accumulator = time.monotonic(), 0.
+        self.state = "running"
+        return self.status()
+
+    def update(self, stage, sid, twin):
+        if self.state not in ("running", "paused"):
+            return
+        try:
+            if sid != self.sid or stage is None:
+                raise ValueError("active stage changed; stopped simulation")
+            if native_timeline_playing():
+                raise ValueError("native Kit timeline started; stopped Studiohand simulation")
+            if self.state != "running":
+                return
+            now = time.monotonic()
+            self.accumulator = min(.10, self.accumulator + max(0., now-self.last))
+            self.last = now
+            for _ in range(min(6, int(self.accumulator / DT))):
+                self.accumulator -= DT
+                self.frame += 1
+                self.engine.step(DT, self.frame*DT)
+                if self.frame % 6 == 0:
+                    self.publish(stage, sid, twin)
+                if self.frame >= self.duration*60:
+                    self.finish(stage, sid, twin)
+                    break
+        except Exception as exc:
+            self.error = str(exc)[:300]
+            self.state = "error"
+            try:
+                self._release()
+            except Exception:
+                pass
+
+    def publish(self, stage, sid, twin):
+        from pxr import Sdf, Usd
+        r = twin._current(stage, sid)
+        poses = self.engine.positions()
+        # The prim stack check prevents overriding user-authored opinions in
+        # stronger layers, including ones added while the simulation is running.
+        paths = [ROOT + "/" + p for p in CRATES]
+        paths += [f"{ROOT}/Machines/{n}{suffix}" for n in STATIONS for suffix in ("", "/Indicator")]
+        paths += [f"{ROOT}/Products/{name}{i}" for name in ("Parcel","Label") for i in range(6)]
+        for path in paths:
+            prim = stage.GetPrimAtPath(path)
+            if not prim or any(spec.layer != r["layer"] for spec in prim.GetPrimStack()):
+                raise ValueError("a simulated crate has an external USD opinion")
+        for p, rot in poses.values():
+            if not all(math.isfinite(x) and abs(x) < 10000 for x in [*p,*rot]):
+                raise ValueError("invalid physics transform")
+        backup = Sdf.Layer.CreateAnonymous("StudiohandSimPublish.usda")
+        backup.TransferContent(r["layer"])
+        try:
+            with Usd.EditContext(stage, r["layer"]):
+                for path, (p, rot) in poses.items():
+                    _transform(stage.GetPrimAtPath(ROOT+"/"+path), {"position": p, "rotation": rot})
+                step = self.initial_step + self.frame // 15
+                if step != self.telemetry_step:
+                    self.readings = twin._telemetry(stage, step)
+                    self.telemetry_step = step
+        except Exception:
+            r["layer"].TransferContent(backup)
+            r["digest"] = _digest(r["layer"])
+            self.run_digest = r["digest"]
+            raise
+        r["digest"] = _digest(r["layer"])
+        self.run_digest = r["digest"]
+        self.poses = poses
+
+    def pause(self):
+        if self.state != "running":
+            raise ValueError("simulation is not running")
+        self.state = "paused"
+        return self.status()
+
+    def resume(self):
+        if self.state != "paused":
+            raise ValueError("simulation is not paused")
+        self.last, self.accumulator = time.monotonic(), 0.
+        self.state = "running"
+        return self.status()
+
+    def step_once(self, stage, sid, twin, count):
+        if self.state != "paused" or native_timeline_playing():
+            raise ValueError("pause the Studiohand simulation and native Kit timeline first")
+        if type(count) is not int or not 1 <= count <= 60:
+            raise ValueError("step count must be 1–60")
+        try:
+            for _ in range(min(count, self.duration*60-self.frame)):
+                self.frame += 1
+                self.engine.step(DT, self.frame*DT)
+            if self.frame >= self.duration*60:
+                return self.finish(stage, sid, twin)
+            self.publish(stage, sid, twin)
+            return self.status()
+        except Exception as exc:
+            self.state, self.error = "error", str(exc)[:300]
+            self._release()
+            raise
+
+    def finish(self, stage, sid, twin):
+        if self.state not in ("running", "paused"):
+            raise ValueError("simulation is not running or paused")
+        try:
+            if self.frame:
+                self.publish(stage, sid, twin)
+            self.state = "stopped"
+            return self.status()
+        except Exception as exc:
+            self.state, self.error = "error", str(exc)[:300]
+            raise
+        finally:
+            self._release()
+
+    def reset(self, stage, sid, twin):
+        from pxr import Sdf
+        if self.sid != sid or self.before is None:
+            raise ValueError("no simulation snapshot for this stage")
+        r = twin._current(stage, sid)
+        work = Sdf.Layer.CreateAnonymous("StudiohandSimReset.usda")
+        if not work.ImportFromString(self.before):
+            raise ValueError("could not restore initial simulation state")
+        # Refuse resetting a stopped run if a later edit has changed the layer.
+        if r["digest"] != self.run_digest or not r["undo"] or r["undo"][-1] != self.before:
+            raise ValueError("later transactions exist; use managed undo instead")
+        self._release()
+        r["undo"].pop()
+        r["layer"].TransferContent(work)
+        r["digest"] = _digest(r["layer"])
+        self.state = "idle"
+        self.poses = self.initial
+        self.frame = 0
+        self.telemetry_step = self.initial_step
+        self.before = None
+        self.error = None
+        self.readings = simulated_readings(self.initial_step)
+        return self.status()
+
+    def shutdown(self):
+        self._release()
+        self.state = "idle"

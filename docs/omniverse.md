@@ -44,7 +44,7 @@ Copy-Item -Recurse -Force .\omniverse_addon\studiohand.omniverse\* C:\OmniverseK
 C:\StudiohandDev\.venv\Scripts\python.exe C:\StudiohandDev\app\main.py
 ```
 
-Launch Kit as above in another PowerShell. Confirm `adapter_version` is `0.2.1` (or a later compatible v0.2 patch) in status. Replace ID below with the current stage ID, and export only to an approved project location.
+Launch Kit as above in another PowerShell. Confirm `adapter_version` is `0.3.0` in status. Replace ID below with the current stage ID, and export only to an approved project location.
 
 ```text
 studiohand omniverse build --stage-id ID --why "Build three-station manufacturing demo"
@@ -69,6 +69,27 @@ For custom geometry, `edit --ops` accepts a JSON list (inline or `@operations.js
 ```
 
 Paths are relative to /StudiohandTwin, with the Materials namespace reserved. Create parents before children. Kinds: group, cube, sphere, cylinder, cone, light. Sizes and positions are in meters, rotations in degrees, colors in linear RGB. A batch is prepared in a temporary USD stage and committed into an isolated anonymous session sublayer only if all operations succeed. The adapter retains up to 12 undo snapshots; it refuses a colliding root, stale stage or modified managed layer. This is adapter undo, not Kit's native undo. Export writes only that layer as a new USDA file (tier C), and never overwrites an existing destination. Restarting Kit loses unsaved anonymous session content and undo history, so export first. Viewport framing/capture depends on installed viewport utilities. v0.2.0 was verified live on Kit 111.1 EA2 for build, inspect, frame, telemetry, undo and export; capture returned an ambiguous missing/oversized PNG error. v0.2.1 improves capture completion, Windows path handling, optional resizing and error diagnostics; revalidate capture on Kit.
+
+## Real-time simulation and physics (v0.3)
+
+Viewport capture now prefers a bounded, LDR color-buffer callback instead of Kit's file writer. It encodes PNG in memory, downsamples if needed, and captures the viewport rather than the desktop. File capture remains a compatibility fallback for Kit versions without buffer capture.
+
+For the simulation demo, build the managed twin first, leaving Kit's native timeline stopped. Use the stage ID from status:
+
+```text
+studiohand omniverse physics_setup --stage-id ID --why "Add physics scene, collision tray and dynamic crates"
+studiohand omniverse sim_status
+studiohand omniverse sim_start --stage-id ID --engine physx --duration 30 --why "Run bounded real-time PhysX simulation"
+studiohand omniverse sim_pause --stage-id ID --why "Inspect the paused state"
+studiohand omniverse sim_step --stage-id ID --count 15 --why "Advance a quarter second"
+studiohand omniverse sim_resume --stage-id ID --why "Continue"
+studiohand omniverse sim_stop --stage-id ID --why "Preserve final simulation state"
+studiohand omniverse sim_reset --stage-id ID --why "Restore the pre-run layer"
+```
+
+Physics setup authors OpenUSD physics schemas with a static collision tray, three dynamic rigid bodies, mass, gravity and collision ownership. Native PhysX uses an independent in-memory, meter-based Z-up stage through the Kit physics simulation interface, mirrors its actual rigid-body poses into the live managed layer and does not seize an already attached PhysX stage. If PhysX is not available, enable the approved `omni.physx` extension in Kit (e.g. add `--enable omni.physx` to the launch command; some SDK builds may require downloading the extension). Alternatively explicitly select `--engine basic`: this limited software solver models downward gravity and restitution against a flat tray, not native PhysX or general collision dynamics. No silent fallback occurs. The conveyor/telemetry animation is deterministic synthetic data, not physically simulated conveyor contacts or real equipment telemetry.
+
+The physics clock advances in fixed 1/60-second steps, with bounded catch-up per Kit update. Crates are mirrored at roughly 10 Hz and telemetry at approximately 4 Hz; rendering and load may affect wall-clock speed. A run stops after at most 120 simulated seconds. Pause freezes the clock; single-step requires paused state. Stop releases the engine and retains the last pose; reset restores the snapshot taken before start. Changes are isolated in the existing managed layer; other authoring commands are refused during active/paused simulation, export requires pause or stop, and a stage change/native timeline playback stops the runtime. One run is one undoable transaction. Real-time simulation is currently a prototype and not a certified engineering solver.
 
 ## Troubleshoot
 

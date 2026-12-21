@@ -11,10 +11,13 @@ PORT = 9892
 MAX_REPLY = 5_500_000
 MAX_REQUEST = 250_000
 TOKEN = re.compile(r"[a-f0-9]{64}\Z")
-READ = {"status": set(), "scene": {"limit"}, "inspect": {"prim"}, "shot": set()}
+READ = {"status": set(), "scene": {"limit"}, "inspect": {"prim"}, "shot": set(), "sim_status": set()}
 EDIT = {"preview": {"stage_id", "name", "shape", "position", "size"},
         "build": {"stage_id"}, "edit": {"stage_id", "ops"},
-        "tick": {"stage_id", "step"}, "undo": {"stage_id"}, "frame": {"stage_id", "prim"}}
+        "tick": {"stage_id", "step"}, "undo": {"stage_id"}, "frame": {"stage_id", "prim"},
+        "physics_setup": {"stage_id"}, "sim_start": {"stage_id", "engine", "duration"},
+        "sim_pause": {"stage_id"}, "sim_resume": {"stage_id"}, "sim_step": {"stage_id", "count"},
+        "sim_stop": {"stage_id"}, "sim_reset": {"stage_id"}}
 FILE = {"export": {"stage_id", "dest"}}
 
 
@@ -55,6 +58,11 @@ def validate(ctype, payload):
         raise ValueError("step must be 0–100000")
     if action == "frame" and (not isinstance(params["prim"], str) or len(params["prim"]) > 512):
         raise ValueError("invalid prim path")
+    if action == "sim_start":
+        if params["engine"] not in ("physx", "basic") or type(params["duration"]) is not int or not 1 <= params["duration"] <= 120:
+            raise ValueError("engine must be physx or basic; duration 1–120 seconds")
+    if action == "sim_step" and (type(params["count"]) is not int or not 1 <= params["count"] <= 60):
+        raise ValueError("step count must be 1–60")
     if action == "export":
         if not isinstance(params["dest"], str) or not params["dest"].endswith(".usda"):
             raise ValueError("export requires a .usda destination")

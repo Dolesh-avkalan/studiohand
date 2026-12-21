@@ -54,15 +54,18 @@ class StageAPI:
     def __init__(self, get_stage):
         self.get_stage = get_stage
         self._twin = None
+        self._sim = None
 
     def dispatch(self, action, p):
         if not isinstance(p, dict):
             raise ValueError("parameters must be an object")
         stage = self.get_stage()
         if action == "status" and not p:
-            return {"online": True, "protocol": 1, "adapter_version": "0.2.1", "stage": None if stage is None else {
+            return {"online": True, "protocol": 1, "adapter_version": "0.3.0", "stage": None if stage is None else {
                 "id": stage_id(stage), "name": stage.GetRootLayer().GetDisplayName(),
                 "session_only_previews": True}}
+        if action == "sim_status" and not p:
+            return self.simulation().status()
         if stage is None:
             raise ValueError("open or create a USD stage in Kit first")
         if action == "scene" and set(p) <= {"limit"}:
@@ -88,9 +91,60 @@ class StageAPI:
             return self.preview(stage, p)
         if action == "shot" and not p:
             return self.shot()
+        if action in ("physics_setup", "sim_start", "sim_pause", "sim_resume", "sim_step", "sim_stop", "sim_reset"):
+            return self.sim_command(stage, action, p)
         if action in ("build", "edit", "tick", "undo", "export", "frame"):
+            if self._sim and self._sim.state in ("running", "paused") and action not in ("frame", "export"):
+                raise ValueError("stop or reset the running simulation before editing the managed layer")
+            if self._sim and self._sim.state == "running" and action == "export":
+                raise ValueError("pause or stop the simulation before exporting")
             return self.managed(stage, action, p)
         raise ValueError("unsupported action or parameters")
+
+    def simulation(self):
+        if self._sim is None:
+            from .simulation import Runtime
+            self._sim = Runtime()
+        return self._sim
+
+    def update(self):
+        if self._sim is not None and self._sim.state in ("running", "paused"):
+            stage = self.get_stage()
+            self._sim.update(stage, stage_id(stage) if stage is not None else None, self._twin)
+
+    def shutdown(self):
+        if self._sim is not None:
+            self._sim.shutdown()
+
+    def sim_command(self, stage, action, p):
+        from .simulation import physics_ops, native_timeline_playing
+        sid = stage_id(stage)
+        expected = {"stage_id"} | ({"engine", "duration"} if action == "sim_start" else
+                                  {"count"} if action == "sim_step" else set())
+        if set(p) != expected or p["stage_id"] != sid:
+            raise ValueError("invalid simulation parameters or stage changed")
+        sim = self.simulation()
+        if self._twin is None:
+            raise ValueError("build the managed digital twin first")
+        if action not in ("sim_pause", "sim_stop"):
+            self._twin._current(stage, sid)
+        if action == "physics_setup":
+            if sim.state in ("running", "paused") or native_timeline_playing():
+                raise ValueError("stop simulation before authoring physics")
+            return self._twin.transact(stage, sid, physics_ops(), physics=True)
+        if action == "sim_start":
+            return sim.start(stage, sid, self._twin, p["engine"], p["duration"])
+        if sim.sid != sid:
+            raise ValueError("simulation belongs to a different stage")
+        if action == "sim_pause":
+            return sim.pause()
+        if action == "sim_resume":
+            return sim.resume()
+        if action == "sim_step":
+            return sim.step_once(stage, sid, self._twin, p["count"])
+        if action == "sim_stop":
+            return sim.finish(stage, sid, self._twin)
+        return sim.reset(stage, sid, self._twin)
 
     def managed(self, stage, action, p):
         from .twin import ManagedTwin, ROOT, demo_ops, validate_ops
@@ -128,6 +182,22 @@ class StageAPI:
         return {"usda": self._twin.export(stage, sid)}
 
     async def shot(self):
+        from .capture import capture_png
+        try:
+            from omni.kit.viewport.utility import capture_viewport_to_buffer, get_active_viewport
+        except ImportError:
+            return await self._shot_file()
+        vp = get_active_viewport()
+        if not vp:
+            raise ValueError("no active viewport")
+        try:
+            png = await asyncio.wait_for(capture_png(vp, capture_viewport_to_buffer), timeout=19)
+        except (ValueError, RuntimeError, asyncio.TimeoutError) as exc:
+            # Avoid a second lengthy capture after an engine-level timeout.
+            raise ValueError(f"viewport buffer capture failed: {exc}") from None
+        return {"image_b64": base64.b64encode(png).decode("ascii")}
+
+    async def _shot_file(self):
         try:
             from omni.kit.viewport.utility import capture_viewport_to_file, get_active_viewport
         except ImportError:

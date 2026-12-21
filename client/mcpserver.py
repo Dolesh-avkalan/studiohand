@@ -20,7 +20,7 @@ from pathlib import Path
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LOOK = {"doctor", "status", "inspect", "scene", "shot", "gn", "attrs", "motion", "strips", "ls", "audio", "capabilities",
         "pcs", "blenders"}
-LOOK_SUB = {"omniverse": {"status", "scene", "inspect", "shot"}, "app": {"list"}, "feature": {"list", "show"}, "comfy": {"status", "models", "nodes", "workflows"}, "project": {"list"}, "session": {"start"}}
+LOOK_SUB = {"omniverse": {"status", "scene", "inspect", "shot", "sim_status"}, "app": {"list"}, "feature": {"list", "show"}, "comfy": {"status", "models", "nodes", "workflows"}, "project": {"list"}, "session": {"start"}}
 NEVER = {"mcp": "this is it", "pair": "this computer is connected already", "xfer": "use it from a terminal"}
 STATELESS = "2026-07-28"        # this one has no `initialize`: every message stands alone
 TEXT_MAX, IMAGES_MAX, IMAGE_MAX = 60000, 8, 4_000_000
@@ -114,7 +114,7 @@ class Server:
                                   "description": "Text files for this command, name to content; use them as @name"}}}}
         return [tool("studiohand_look", "Look with Studiohand",
                      "Look at the programs on the person's PC without changing anything: " + ", ".join(sorted(LOOK))
-                     + '; also "app list", "feature list|show", "project list", "session start", "comfy status|models|nodes|workflows", "omniverse status|scene|inspect|shot". '
+                     + '; also "app list", "feature list|show", "project list", "session start", "comfy status|models|nodes|workflows", "omniverse status|scene|inspect|shot|sim_status". '
                        "Pictures come back as images. --help after a command shows its options.",
                      readOnlyHint=True, openWorldHint=False),
                 tool("studiohand", "Work with Studiohand",

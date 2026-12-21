@@ -665,7 +665,7 @@ def _run(args, cfg):
             payload["limit"] = args.limit
         elif action == "inspect":
             payload["prim"] = args.prim
-        elif action not in ("status", "shot"):
+        elif action not in ("status", "shot", "sim_status"):
             if not (args.stage_id and args.why):
                 raise SystemExit("change/export requires --stage-id and --why; run omniverse status first")
             payload.update(stage_id=args.stage_id, why=args.why)
@@ -684,7 +684,11 @@ def _run(args, cfg):
                 payload["dest"] = args.dest
             elif action == "frame":
                 payload["prim"] = args.prim
-        ctype = "omniverse" if action in ("status", "scene", "inspect", "shot") else (
+            elif action == "sim_start":
+                payload.update(engine=args.engine, duration=args.duration)
+            elif action == "sim_step":
+                payload["count"] = args.count
+        ctype = "omniverse" if action in ("status", "scene", "inspect", "shot", "sim_status") else (
             "omniverse_file" if action == "export" else "omniverse_edit")
         return _emit(execute(cfg, ctype, payload, project, DEFAULT_TIMEOUT, args))
     if args.command == "comfy":
@@ -1809,8 +1813,8 @@ def build_parser():
     recipes.add_parser(sub, common)
     comfycli.add_parser(sub, common)
     p = sub.add_parser("omniverse", parents=[common],
-                       help="inspect the live Omniverse USD stage; create unsaved preview objects")
-    p.add_argument("action", choices=["status", "scene", "inspect", "preview", "build", "edit", "tick", "undo", "frame", "shot", "export"])
+                       help="inspect and edit the live Omniverse stage, capture viewport and control simulation")
+    p.add_argument("action", choices=["status", "scene", "inspect", "preview", "build", "edit", "tick", "undo", "frame", "shot", "export", "physics_setup", "sim_status", "sim_start", "sim_pause", "sim_resume", "sim_step", "sim_stop", "sim_reset"])
     p.add_argument("--limit", type=int, default=100, help="scene: maximum prims (1–200)")
     p.add_argument("--prim", default=None, help="inspect: absolute USD prim path")
     p.add_argument("--stage-id", default=None, help="preview: current stage ID from status")
@@ -1820,6 +1824,9 @@ def build_parser():
     p.add_argument("--size", type=float, default=1.0, help="cube side / sphere diameter, in stage units")
     p.add_argument("--ops", default=None, help="edit: JSON operation list or @operations.json")
     p.add_argument("--step", type=int, default=0, help="tick: deterministic simulated telemetry step")
+    p.add_argument("--engine", choices=["physx", "basic"], default="physx", help="sim_start: native PhysX or limited basic gravity solver")
+    p.add_argument("--duration", type=int, default=30, help="sim_start: simulation seconds, 1–120")
+    p.add_argument("--count", type=int, default=1, help="sim_step: fixed 1/60 s steps while paused, 1–60")
     p.add_argument("--dest", default=None, help="export: new .usda file in a permitted project folder")
     p.add_argument("--why", default=None, help="reason for the scene change or export")
 

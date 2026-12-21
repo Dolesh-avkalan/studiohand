@@ -106,6 +106,8 @@ class Bridge:
     def update(self, event=None):
         if self.stopping:
             return
+        if hasattr(self.api, "update"):
+            self.api.update()
         try:
             future, action, params = self.pending.get_nowait()
         except queue.Empty:
@@ -139,6 +141,11 @@ class Bridge:
 
     def stop(self):
         self.stopping = True
+        if hasattr(self.api, "shutdown"):
+            try:
+                self.api.shutdown()
+            except Exception:
+                pass
         for task in tuple(self.tasks):
             task.cancel()
         while True:
