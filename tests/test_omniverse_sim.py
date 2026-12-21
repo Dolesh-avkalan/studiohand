@@ -91,6 +91,43 @@ class RuntimeContracts(unittest.TestCase):
             release()
             self.assertEqual(get(), 0)
 
+    def test_host_scope_refuses_other_physics_and_external_layers(self):
+        layer = object()
+        class Prim:
+            def __init__(self, path, kind="Xform", schemas=(), owner=layer):
+                self.path, self.kind, self.schemas, self.owner = path, kind, schemas, owner
+            def GetPath(self): return self.path
+            def GetTypeName(self): return self.kind
+            def GetAppliedSchemas(self): return self.schemas
+            def GetPrimStack(self): return [types.SimpleNamespace(layer=self.owner)]
+        owned = [Prim("/World"), Prim(sim.PREFIX+"/Scene", "PhysicsScene"),
+                 Prim(sim.PREFIX+"/Crate0", "Cube", ["PhysicsRigidBodyAPI"])]
+        stage = types.SimpleNamespace(TraverseAll=lambda: owned)
+        sim.host_physics_scope(stage, layer)
+        owned.append(Prim("/World/Foreign", "Cube", ["PhysicsCollisionAPI"]))
+        with self.assertRaisesRegex(ValueError, "non-Studiohand physics"):
+            sim.host_physics_scope(stage,layer)
+        owned.pop()
+        owned[-1].owner = object()
+        with self.assertRaisesRegex(ValueError, "non-Studiohand physics"):
+            sim.host_physics_scope(stage,layer)
+
+    def test_host_stage_id_uses_context_and_never_inserts(self):
+        source = object()
+        ctx = types.SimpleNamespace(get_stage=lambda: source, get_stage_id=lambda: 5678)
+        usd = types.SimpleNamespace(get_context=lambda: ctx)
+        omni = types.ModuleType("omni")
+        omni.usd = usd
+        pxr = types.ModuleType("pxr")
+        pxr.UsdUtils = object()
+        with patch.dict(sys.modules, {"omni": omni, "omni.usd": usd, "pxr": pxr}):
+            self.assertEqual(sim.host_stage_id(source),5678)
+            with self.assertRaisesRegex(ValueError,"exact current"):
+                sim.host_stage_id(object())
+            ctx.get_stage_id = lambda: 0
+            with self.assertRaisesRegex(ValueError,"usable native stage ID"):
+                sim.host_stage_id(source)
+
     def test_physics_core_compatibility(self):
         state = {"attached": 0, "steps": 0}
         legacy = types.SimpleNamespace()  # older ownership method absent

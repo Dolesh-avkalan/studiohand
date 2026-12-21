@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Bounded real-time simulation in a privately owned stage; mirrors poses to the twin."""
+"""Bounded real-time physics; publishes only into the owned twin layer."""
 import math
 import time
 
@@ -181,8 +181,35 @@ def native_diagnostic():
         return diagnostic
 
 
+def host_physics_scope(stage, layer):
+    """Refuse physics outside the exact set of managed collider/body prims."""
+    allowed = {PREFIX + "/Scene", PREFIX + "/Tray", *[ROOT + "/" + p for p in CRATES]}
+    for prim in stage.TraverseAll():
+        path = str(prim.GetPath())
+        schemas = [str(s).lower() for s in prim.GetAppliedSchemas()]
+        typ = str(prim.GetTypeName()).lower()
+        has_physics = typ.startswith(("physics", "physx")) or any(
+            "physics" in schema or "physx" in schema for schema in schemas)
+        if has_physics and (path not in allowed or any(spec.layer != layer for spec in prim.GetPrimStack())):
+            raise ValueError("current host stage contains non-Studiohand physics: " + path)
+
+
+def host_stage_id(source):
+    import omni.usd
+    from pxr import UsdUtils
+    ctx = omni.usd.get_context()
+    active = ctx.get_stage()
+    if active is None or active != source:
+        raise ValueError("native simulation requires the exact current Kit host stage")
+    getter = getattr(ctx, "get_stage_id", None)
+    sid = getter() if callable(getter) else UsdUtils.StageCache.Get().GetId(source).ToLongInt()
+    if not isinstance(sid, int) or sid <= 0:
+        raise ValueError("Kit host stage has no usable native stage ID")
+    return sid
+
+
 class NativePhysics:
-    def __init__(self, source):
+    def __init__(self, source, layer):
         from pxr import Usd, UsdGeom, UsdUtils
         try:
             from omni.physx import get_physx_interface
@@ -193,28 +220,61 @@ class NativePhysics:
         self.cache = UsdUtils.StageCache.Get()
         self.source_ids = (source.GetRootLayer().identifier, source.GetSessionLayer().identifier)
         self.stage = self.sid = None
+        self.private_stage = False
+        self.host_layer = None
+        self.output_setting = None
         if self.attached() not in (0, -1, 2**64-1, None):
             raise ValueError("PhysX already has an attached stage; stop native simulation before starting Studiohand physics")
         try:
-            self.stage = Usd.Stage.CreateInMemory()
-            UsdGeom.SetStageUpAxis(self.stage, UsdGeom.Tokens.z)
-            UsdGeom.SetStageMetersPerUnit(self.stage, 1.)
-            UsdGeom.Xform.Define(self.stage, ROOT)
-            ops = physics_ops()
-            for op in ops:
-                prim = source.GetPrimAtPath(ROOT + "/" + op["path"])
-                for field, attr in (("position","translate"),("rotation","rotateXYZ"),("scale","scale")):
-                    attribute = prim.GetAttribute("xformOp:"+attr)
-                    value = attribute.Get() if attribute else None
-                    if value is not None:
-                        op[field] = [float(x) for x in value]
-            author_ops(self.stage, ops)
-            author_physics(self.stage)
-            self.cache.Insert(self.stage)
-            self.sid = self.cache.GetId(self.stage).ToLongInt()
-            self.attach(self.sid)
+            if self.mode == "legacy-running-guard":
+                # Kit 111 EA2 restricts manual attachment to its exact host document.
+                # Do not manufacture or substitute a stage ID. Refuse foreign bodies.
+                host_physics_scope(source, layer)
+                if not callable(getattr(self.physx, "get_rigidbody_transformation", None)):
+                    raise ValueError("host PhysX needs native rigid-body pose readback")
+                # Native output must not author to the user's root/session layers.
+                # Prefer the documented update-to-USD switch, scoped to each step.
+                try:
+                    import carb.settings
+                    from omni.physx.bindings._physx import SETTING_UPDATE_TO_USD
+                    settings = carb.settings.get_settings()
+                    if type(settings.get(SETTING_UPDATE_TO_USD)) is bool:
+                        self.output_setting = (settings, SETTING_UPDATE_TO_USD)
+                except (ImportError, AttributeError, RuntimeError):
+                    pass
+                if self.output_setting is None:
+                    # The documented manual step and transformation-output calls
+                    # are separate. Do not invoke update_transformations on host.
+                    manual = getattr(self.physx, "update_simulation", None)
+                    if not callable(manual):
+                        raise ValueError("host PhysX has no non-authoring simulation step API")
+                    self.advance, self.fetch = manual, lambda: None
+                self.stage = source
+                self.host_layer = layer
+                self.sid = host_stage_id(source)
+                with Usd.EditContext(source, layer):
+                    self.attach(self.sid)
+            else:
+                self.stage = Usd.Stage.CreateInMemory()
+                self.private_stage = True
+                UsdGeom.SetStageUpAxis(self.stage, UsdGeom.Tokens.z)
+                UsdGeom.SetStageMetersPerUnit(self.stage, 1.)
+                UsdGeom.Xform.Define(self.stage, ROOT)
+                ops = physics_ops()
+                for op in ops:
+                    prim = source.GetPrimAtPath(ROOT + "/" + op["path"])
+                    for field, attr in (("position","translate"),("rotation","rotateXYZ"),("scale","scale")):
+                        attribute = prim.GetAttribute("xformOp:"+attr)
+                        value = attribute.Get() if attribute else None
+                        if value is not None:
+                            op[field] = [float(x) for x in value]
+                author_ops(self.stage, ops)
+                author_physics(self.stage)
+                self.cache.Insert(self.stage)
+                self.sid = self.cache.GetId(self.stage).ToLongInt()
+                self.attach(self.sid)
             if self.attached() != self.sid:
-                raise ValueError("PhysX could not attach the isolated simulation stage")
+                raise ValueError("PhysX could not attach the selected simulation stage")
         except BaseException:
             self.close()
             raise
@@ -228,8 +288,26 @@ class NativePhysics:
     def step(self, dt, elapsed):
         if self.attached() != self.sid or not self._source_unchanged() or native_timeline_playing():
             raise ValueError("PhysX simulation ownership changed")
-        self.advance(dt, elapsed)
-        self.fetch()
+        if self.host_layer is not None:
+            from pxr import Usd
+            host_physics_scope(self.stage, self.host_layer)
+            # Restore the setting in the same update callback, even on failure.
+            with Usd.EditContext(self.stage, self.host_layer):
+                if self.output_setting is not None:
+                    settings, key = self.output_setting
+                    previous = settings.get(key)
+                    settings.set(key, False)
+                    try:
+                        self.advance(dt, elapsed)
+                        self.fetch()
+                    finally:
+                        settings.set(key, previous)
+                else:
+                    self.advance(dt, elapsed)
+                    self.fetch()
+        else:
+            self.advance(dt, elapsed)
+            self.fetch()
 
     def positions(self):
         from pxr import Gf, Usd, UsdGeom
@@ -243,13 +321,23 @@ class NativePhysics:
                 x,y,z,w = info["rotation"]
                 rotation = Gf.Rotation(Gf.Quatd(w, Gf.Vec3d(x,y,z)))
                 pos = info["position"]
-            else:
-                # Read only the independent physics stage's output, not the mirrored
-                # live stage. The native engine writes poses to USD by default.
+            elif self.private_stage:
+                # Independent stages may provide USD output rather than the readback API.
                 prim = self.stage.GetPrimAtPath(ROOT + "/" + path)
                 mat = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
                 xf = Gf.Transform(mat)
                 pos, rotation = xf.GetTranslation(), xf.GetRotation()
+            else:
+                raise ValueError("native PhysX did not return a live rigid-body pose: " + path)
+            if self.host_layer is not None:
+                # PhysX returns global stage coordinates. Convert them into the
+                # owned twin's local meters/Z-up frame (host may be Y-up/cm).
+                prim = self.stage.GetPrimAtPath(ROOT + "/" + path)
+                parent = UsdGeom.Xformable(prim.GetParent()).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+                inverse = parent.GetInverse()
+                pos = inverse.Transform(Gf.Vec3d(*pos))
+                local = Gf.Matrix4d(1.).SetRotate(rotation) * inverse
+                rotation = Gf.Transform(local).GetRotation()
             xyz = rotation.Decompose(Gf.Vec3d(1,0,0), Gf.Vec3d(0,1,0), Gf.Vec3d(0,0,1))
             result[path] = ([float(v) for v in pos], [float(v) for v in xyz])
         return result
@@ -257,12 +345,11 @@ class NativePhysics:
     def close(self):
         try:
             if self.sid is not None and self.attached() == self.sid:
-                # With old bindings we cannot identify an attachment established
-                # by external code. Never detach after a context/timeline takeover.
+                # Never detach after a context/timeline takeover.
                 if self.mode != "legacy-running-guard" or (self._source_unchanged() and not native_timeline_playing()):
                     self.detach()
         finally:
-            if self.stage is not None:
+            if self.private_stage and self.stage is not None:
                 self.cache.Erase(self.stage)
             self.sid = self.stage = None
 
@@ -321,7 +408,7 @@ class Runtime:
             sizes[path] = [float(v) for v in prim.GetAttribute("xformOp:scale").Get()]
         tray = stage.GetPrimAtPath(PREFIX + "/Tray")
         top = float(tray.GetAttribute("xformOp:translate").Get()[2]) + float(tray.GetAttribute("xformOp:scale").Get()[2])/2
-        self.engine = NativePhysics(stage) if engine == "physx" else BasicPhysics(poses, top, sizes)
+        self.engine = NativePhysics(stage, r["layer"]) if engine == "physx" else BasicPhysics(poses, top, sizes)
         self.sid, self.engine_name, self.duration = sid, engine, duration
         self.before = r["layer"].ExportToString()
         self.run_digest = r["digest"]

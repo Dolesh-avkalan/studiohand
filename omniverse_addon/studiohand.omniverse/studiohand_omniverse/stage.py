@@ -61,7 +61,7 @@ class StageAPI:
             raise ValueError("parameters must be an object")
         stage = self.get_stage()
         if action == "status" and not p:
-            return {"online": True, "protocol": 1, "adapter_version": "0.3.2", "stage": None if stage is None else {
+            return {"online": True, "protocol": 1, "adapter_version": "0.3.3", "stage": None if stage is None else {
                 "id": stage_id(stage), "name": stage.GetRootLayer().GetDisplayName(),
                 "session_only_previews": True}}
         if action == "sim_status" and not p:
