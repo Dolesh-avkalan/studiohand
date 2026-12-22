@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import worker_tools
+import worker_telemetry
 import worker_cad
 
 DEFAULT_URL = "http://127.0.0.1:10100/inference/v1"
@@ -143,6 +144,9 @@ class Request:
     def __init__(self):
         self.sock = None
         self.stopped = threading.Event()
+        self.telemetry = None
+        self.streaming = False
+        self.stream_usage = True
 
     def stop(self):
         self.stopped.set()
@@ -161,6 +165,8 @@ class Request:
         timer = threading.Timer(seconds, self.stop)
         timer.daemon = True
         timer.start()
+        if body is not None and self.telemetry:
+            self.telemetry.begin(self.streaming)
         try:
             key = api_key(home)
             headers = {"Content-Type": "application/json"}
@@ -174,14 +180,28 @@ class Request:
             if body is None:
                 conn.request("GET", path + "/models", headers=headers)
             else:
-                conn.request("POST", path + "/chat/completions", json.dumps(body), headers)
+                payload = {**body, "stream": True} if self.streaming else body
+                if self.streaming and self.stream_usage:
+                    payload["stream_options"] = {"include_usage": True}
+                conn.request("POST", path + "/chat/completions", json.dumps(payload), headers)
             with conn.getresponse() as resp:
                 if resp.status != 200:
                     raise ProviderError(resp.status, error_detail(resp.read(8192), key))
-                data = resp.read(4 << 20)
+                if body is not None and self.telemetry and "text/event-stream" in resp.getheader("Content-Type", ""):
+                    result = worker_telemetry.read_sse(resp, self.telemetry)
+                else:
+                    result = json.loads(resp.read(4 << 20))
+                    if body is not None and self.telemetry:
+                        self.telemetry.non_stream()
+                        self.telemetry.set_usage(result.get("usage"))
+                        message = (result.get("choices") or [{}])[0].get("message") or {}
+                        content = message.get("content") or ""
+                        reasoning = message.get("reasoning_content") or message.get("reasoning") or ""
+                        self.telemetry.delta(content if isinstance(content, str) else "",
+                                             reasoning if isinstance(reasoning, str) else "")
                 if self.stopped.is_set():
                     raise TimeoutError()
-                return json.loads(data)
+                return result
         except (OSError, http.client.HTTPException, ValueError, RecursionError) as e:
             if isinstance(e, TimeoutError) or self.stopped.is_set():
                 raise ProviderTransportError("Magnitude timed out") from None
@@ -193,6 +213,8 @@ class Request:
         finally:
             timer.cancel()
             conn.close()
+            if body is not None and self.telemetry:
+                self.telemetry.end()
 
 
 def discover(home, cfg):
@@ -309,6 +331,7 @@ class Control:
         self.cancelled = threading.Event()
         self.wake = threading.Event()
         self.request = Request()
+        self.telemetry = None
         self.decision = None
         self.feedback = ""
         self.event = lambda *args, **kw: None
@@ -350,6 +373,9 @@ class Control:
             with LOCK:
                 self.check(cfg)
                 self.request = Request()
+                self.request.telemetry = self.telemetry
+                self.request.streaming = bool(self.telemetry and profile.get("stream") is not False)
+                self.request.stream_usage = profile.get("stream_usage") is not False
                 seconds = max(0.01, min(opts["timeout"], opts.get("request_timeout",600), self.deadline - time.monotonic()))
             try:
                 if worker_tools.context_cost(active) + opts["max_tokens"] + 64 > opts["context_length"]:
@@ -374,6 +400,14 @@ class Control:
                 return text, reason
             except (ProviderError,ProviderTransportError) as e:
                 detail = e.detail.lower() if isinstance(e,ProviderError) else ""
+                if isinstance(e, ProviderError) and e.status in (400, 422) and self.request.streaming and "stream" in detail:
+                    if self.request.stream_usage and ("stream_options" in detail or "include_usage" in detail):
+                        profile["stream_usage"] = False
+                        self.event("stream_usage_fallback", model=body["model"])
+                        continue
+                    profile["stream"] = False
+                    self.event("stream_fallback", model=body["model"])
+                    continue
                 if isinstance(e,ProviderError) and e.status in (400, 422) and not strict:
                     if "response_format" in active and any(x in detail for x in ("response_format", "response format", "json_schema", "json_object", "structured", "grammar")):
                         profile[wanted["type"]] = False; profile["last_fallback"] = str(e)
@@ -628,6 +662,9 @@ def run(gw, cfg, home, path, job, opts, body, control, grants):
             job.pop("_checkpoint", None)
             job.pop("_initialized", None)
             job.pop("_final",None)
+            if control.telemetry:
+                control.telemetry.close()
+                job["telemetry"] = control.telemetry.snapshot()
             try:
                 gw._job_write(str(path), job)
             finally:
@@ -668,6 +705,7 @@ def start_next(gw, cfg, home):
                 gw._job_write(str(path),job)
         control.event=provider_event
         record(gw,path,job,"running")
+        control.telemetry = worker_telemetry.Telemetry()
         ACTIVE[home] = path,job,control
         threading.Thread(target=run, daemon=True, args=(gw,run_cfg,home,path,job,opts,body,control,grants)).start()
     except (ValueError,OSError,RuntimeError,KeyError) as e:
@@ -733,9 +771,29 @@ def recover(gw,cfg):
         start_next(gw,cfg,home)
 
 
+def worker_live(home):
+    home = Path(home).resolve()
+    # Never hold the worker lock while waiting for a provider or performance counter.
+    active = ACTIVE.get(home)
+    if not active:
+        return {"state": "idle", "queued": len(QUEUE.get(home, []))}
+    _, job, control = active
+    actions = job.get("transcript") or []
+    latest = actions[-1] if actions else {}
+    return {**{k: job.get(k) for k in ("id", "project", "model", "state", "pending")},
+            "actions": len(actions), "latest_tool": latest.get("tool"),
+            "latest_vision_attached": latest.get("vision_attached"),
+            "queued": len(QUEUE.get(home, [])),
+            "telemetry": control.telemetry.snapshot() if control.telemetry else {}}
+
+
 def read(gw, home, path):
     if home in ACTIVE and ACTIVE[home][0] == path:
-        return json.loads(json.dumps({k:v for k,v in ACTIVE[home][1].items() if not k.startswith("_")}))
+        _, job, control = ACTIVE[home]
+        result = {k:v for k,v in job.items() if not k.startswith("_")}
+        if control.telemetry:
+            result["telemetry"] = control.telemetry.snapshot()
+        return json.loads(json.dumps(result))
     for p,j in QUEUE.get(home, []):
         if p == path: return json.loads(json.dumps({k:v for k,v in j.items() if not k.startswith("_")}))
     if not path.is_file():
