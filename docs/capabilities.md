@@ -59,6 +59,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 | `files` (put, get) | move files between you and the PC | `put music.mp3 --dest //Audio/ \| get //Renders/f001.png \| get //Renders/f_####.png --frames 1-90:10` | 0.1 |
 | `pair` (pair, mcp) | the person gave you an address and this computer is not connected yet, or your key was refused | `pair https://broker.example --name "Claude Code" \| pair --code ABCD-EFGH-JKMN` | 0.2 |
 | `pcs` (xfer, pcs) | there is more than one PC (each runs Studiohand and is connected to the same cloud broker): see which are online, run a command on one of them, or copy a file (render, asset, .blend) from one to another | `pcs \| xfer @/renders/teaser.mp4 --from studio --to laptop --dest @/final/ \| ls --path @/ --pc laptop` | 0.1 |
+| `kicad` (kicad, kicad_edit, kicad_file) | design or inspect PCBs in the live KiCad 10 PCB Editor, position footprints, route traces and vias, run DRC/ERC, produce Gerbers/drill/BOM/netlist/STEP/GLB/STL and 3D board images | `kicad status \| kicad inspect --kind footprints \| kicad drc --live --board-id ID --output @/final/drc.json --why "check"` | 0.8.0 |
 | `freecad` (freecad, freecad_edit, freecad_file) | live FreeCAD CAD: inspect and validate parametric solids, sketches, assemblies and meshes, build with full CAD Python, import/export CAD geometry and exchange files with other apps | `freecad formats \| freecad import @/input/part.step \| freecad inspect \| freecad exec --code @model.py --why "edit" \| freecad validate \| freecad export @/final/part.stl --all` | 0.8.0 |
 | `comfy` (comfy, comfy_edit, comfy_run, comfy_download) | generate or process images / video with ComfyUI on the PC (local models, no credits): run any workflow, build one node by node, or edit the graph the user has open, like exec does in Blender. Paid cloud nodes are refused | `comfy run krea2-t2i --set prompt="a glass pen on slate" --set width=1024 --wait \| comfy canvas edit '[{"op":"set","node":8,"widget":"steps","value":12}]'` | 0.1 |
 | `agent-keys` (agent.fcurves, agent.keys, agent.clear_keys, agent.scene) | keyframes in Blender 5 layered actions: list, read, delete (whole curves or a frame range) | `agent.fcurves(obj); agent.keys(obj, 'Press'); agent.clear_keys(obj, r'CTRL_Hand.*location', start=72)` | 0.1 |
@@ -351,6 +352,28 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 - `xfer --name N`: file name on the target PC
 - `xfer --overwrite`: replace an existing file on the target PC
 - `--pc NAME (any command)`: run it on that PC; default STUDIOHAND_PC, else the primary PC. @/ paths use that PC's workspace
+
+### kicad
+
+- `status`: live KiCad IPC version, board name, board_id and CLI availability
+- `inspect`: page footprints (with --ref for pads), nets, tracks, vias, shapes, zones or selection
+- `--kind KIND / --limit / --offset`: bounded inspection paging
+- `shot --board-id ID [--out PATH]`: 3D PNG of an ephemeral live-board snapshot, not the GUI viewport
+- `outline --start X Y --end X Y`: create a rectangle on Edge.Cuts if none exists (coordinates in mm)
+- `move REF --at X Y [--rotation DEG]`: position an existing unlocked footprint
+- `route --net NAME --points 'X,Y;X,Y' --layer F.Cu --width MM`: add explicit traces on an enabled copper layer; no auto-router
+- `via --net NAME --at X Y --diameter MM --drill MM`: add a through via on an existing net
+- `select --refs REF,REF / refill`: select footprints or refill copper zones
+- `exec --code @FILE`: official kipy PCB API in a dedicated Python process; one commit, full Python with owner opt-in
+- `--board-id ID --why REASON`: required on live edits/snapshots; protects against changed/restarted boards
+- `new PATH`: create a blank .kicad_pcb or .kicad_sch on disk; open it in KiCad manually
+- `save PATH [--include-project]`: save a versioned copy of the live PCB; optionally include project settings
+- `drc / erc --input PATH --output PATH.json`: native KiCad checks on a saved PCB/schematic; check_passed distinguishes violations from CLI errors
+- `export FORMAT --input PATH --output DEST`: gerbers, drill, step, glb, stl, pos, pcb-pdf, sch-pdf, netlist, bom; output must be new
+- `--live --board-id ID`: for PCB DRC/exports/render, use a temporary copy of current in-memory PCB and project settings instead of saved input
+- `--layers F.Cu,B.Cu,Edge.Cuts`: required for gerbers/PCB PDF; list all relevant layers explicitly
+- `--board-only`: STEP/GLB/STL: exclude component 3D models
+- `render --input PATH --output PATH.png`: native KiCad 3D render from saved PCB or --live snapshot
 
 ### freecad
 

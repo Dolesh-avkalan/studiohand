@@ -26,6 +26,7 @@ for _p in (str(ROOT), str(ROOT / "client"), str(ROOT / "gateway")):
 import gateway as gw  # noqa: E402
 import features
 import freecad_bridge
+import kicad_adapter
 import probe  # noqa: E402
 import relay_crypto as rc  # noqa: E402
 import remote  # noqa: E402
@@ -49,6 +50,8 @@ WORDS = {
     "put": "write a file", "rm": "move files to the trash folder", "mixdown": "write an audio file",
     "folder": "make the project's folders", "app": "open or close a program",
     "feature_save": "save a feature of a program", "job": "run a script on this PC",
+    "kicad_edit": "edit the live KiCad PCB",
+    "kicad_file": "create a KiCad board, save a version, run checks or export files",
     "freecad_edit": "change the live FreeCAD document",
     "freecad_file": "open, import, save or export a FreeCAD document",
     "omniverse_edit": "edit the isolated Omniverse scene layer, frame the viewport or control simulation",
@@ -481,7 +484,20 @@ class Service:
             out.append({"id": "comfy", "name": "ComfyUI", "kind": "comfy", "state": "offline",
                         "detail": "Connects by itself when you open it", "actions": ["install"]})
         freecad = freecad_bridge.program(c["apps"])
+        kicad = kicad_adapter.program(c["apps"])
         for name, exe in c["apps"].items():
+            if name == kicad:
+                there = os.path.isfile(exe)
+                info = kicad_adapter.status(c["apps"], timeout=500) if there else {}
+                online = info.get("online", False)
+                detail = (str(info.get("board")) + " · Live PCB IPC connected" if online else
+                          info.get("detail", "Program file not found"))
+                on = there and gw._image_running(gw._app_image(exe))
+                out.append({"id": name, "name": "KiCad PCB Editor", "kind": "app", "bridge": "kicad",
+                            "state": "listening" if online else "offline", "detail": detail,
+                            "actions": ["start"] if there and not on else [],
+                            "scripts": name in c["app_scripts"], "features": self._feature_count(name)})
+                continue
             if name == freecad:
                 state, info = freecad_bridge.state(self.settings.home)
                 there = os.path.isfile(exe)

@@ -53,6 +53,7 @@ import capabilities as caps  # noqa: E402  (sibling module: the capability regis
 import mcpserver  # noqa: E402  (`mcp`: Studiohand as a connected tool)
 import recipes  # noqa: E402  (`feature`: saved features of programs)
 import comfycli  # noqa: E402  (`comfy`: ComfyUI on the PC)
+import kicadcli  # noqa: E402  (live PCB editor and CLI)
 import freecadcli  # noqa: E402  (live FreeCAD GUI)
 
 DEFAULT_TIMEOUT = 180
@@ -235,7 +236,7 @@ def _save_shots(resp, args=None):
         path.write_bytes(base64.b64decode(b64))
         return str(path)
     if one:
-        target = out if out and resp.get("type") in ("shot", "freecad") else (f"{prefix}_{cid}.png" if prefix else f"shots/{cid}.png")
+        target = out if out and resp.get("type") in ("shot", "freecad", "kicad") else (f"{prefix}_{cid}.png" if prefix else f"shots/{cid}.png")
         resp["screenshot"] = resp["screenshot_local"] = put(target, one)
     if many:
         resp["screenshots"] = resp["screenshots_local"] = [
@@ -248,7 +249,7 @@ def execute(cfg, ctype, payload, project, timeout, args=None, pc=None):
     connection problem. pc: which PC runs it (default --pc / the primary PC)."""
     pc = _pc(args, pc)
     blender = _blender(args)
-    if blender and not ctype.startswith(("freecad", "omniverse")) and isinstance(payload, dict) and "_blender" not in payload:
+    if blender and not ctype.startswith(("freecad", "omniverse", "kicad")) and isinstance(payload, dict) and "_blender" not in payload:
         payload = {**payload, "_blender": blender}
     try:
         resp = live_request(cfg, ctype, payload, timeout, project=project, pc=pc)
@@ -660,6 +661,11 @@ def _run(args, cfg):
             return run_job(cfg, args, project, files, stdin)
         return recipes.run(args, lambda t, p: execute(cfg, t, {k: v for k, v in p.items() if v not in (None, False)},
                                                       project, DEFAULT_TIMEOUT, args), _emit, run_program)
+    if args.command == "kicad":
+        ctype, payload = kicadcli.build(args)
+        resp = execute(cfg, ctype, payload, project, getattr(args, "timeout", None) or DEFAULT_TIMEOUT, args)
+        _add_file_keys(resp)
+        return _emit(resp)
     if args.command == "freecad":
         ctype, payload = freecadcli.build(args)
         resp = execute(cfg, ctype, payload, project, getattr(args, "timeout", None) or DEFAULT_TIMEOUT, args)
@@ -1849,6 +1855,7 @@ def build_parser():
     recipes.add_parser(sub, common)
     comfycli.add_parser(sub, common)
     freecadcli.add_parser(sub, common)
+    kicadcli.add_parser(sub, common)
     p = sub.add_parser("omniverse", parents=[common],
                        help="inspect and edit the live Omniverse stage, capture viewport and control simulation")
     p.add_argument("action", choices=["status", "scene", "inspect", "preview", "build", "edit", "tick", "undo", "frame", "shot", "export", "physics_setup", "sim_status", "sim_start", "sim_pause", "sim_resume", "sim_step", "sim_stop", "sim_reset"])

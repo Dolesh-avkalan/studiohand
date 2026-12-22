@@ -1,5 +1,6 @@
 # PyInstaller: three programs that share one folder. Build with scripts/build_exe.py.
 import os
+from PyInstaller.utils.hooks import collect_submodules, collect_dynamic_libs
 root = os.path.abspath(os.path.join(SPECPATH, ".."))
 p = lambda *a: os.path.join(root, *a)
 datas = [(p("app", "ui"), "app/ui"), (p("addon", "studiohand_addon.py"), "addon"), (p("addon", "studiohand_start.py"), "addon"),
@@ -10,7 +11,8 @@ datas = [(p("app", "ui"), "app/ui"), (p("addon", "studiohand_addon.py"), "addon"
 paths = [root, p("gateway"), p("client")]
 skip = ["numpy", "PIL", "tkinter", "unittest", "pytest", "IPython"]
 app = Analysis([p("app", "main.py")], pathex=paths, datas=datas, excludes=skip,
-               hiddenimports=["comfy_adapter", "omniverse_adapter", "freecad_bridge", "websocket"])
+               hiddenimports=["comfy_adapter", "omniverse_adapter", "freecad_bridge", "kicad_adapter", "websocket"] + collect_submodules("kipy"),
+               binaries=collect_dynamic_libs("pynng"))
 cli = Analysis([p("client", "client.py")], pathex=paths, excludes=skip + ["webview"], hiddenimports=["relay_crypto"])
 icon, version = p("packaging", "studiohand.ico"), os.environ.get("STUDIOHAND_VERSION_FILE")
 app_exe = EXE(PYZ(app.pure), app.scripts, exclude_binaries=True, name="Studiohand", console=False, upx=False,
