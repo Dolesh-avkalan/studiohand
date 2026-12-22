@@ -26,6 +26,8 @@ EXAMPLES = {
     "blender": [
         {"name": "inspect_scene", "command": "inspect", "description": "Inspect current Blender scene",
          "mode": "auto", "payload": {"max_objects": 12, "mesh_stats": False}},
+        {"name": "review_image", "command": "shot", "description": "Capture scene render for visual self-review",
+         "mode": "auto", "vision": True, "payload": {"mode": "render", "frames": [1], "scale": 60, "samples": 8}},
         {"name": "edit_scene", "command": "exec", "description": "Propose Blender Python for review",
          "mode": "review", "parameters": {"code": {"description": "Studiohand-compatible Blender Python"}}},
     ],
