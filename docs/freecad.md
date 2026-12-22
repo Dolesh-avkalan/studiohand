@@ -16,7 +16,7 @@ watching the view. The first implementation connects one FreeCAD process per PC.
    CAD Python scripts, click **Allow scripts** and confirm the warning. Read-only status, inspection and shots
    do not require this option.
 
-The next time FreeCAD opens, the bridge starts on its own. FreeCAD uses local port 9893; Omniverse uses 9892. If you previously installed the FreeCAD bridge from main, restart Studiohand then FreeCAD to refresh the old listener. Studiohand refreshes its bridge source when Studiohand restarts;
+The next time FreeCAD opens, the bridge starts on its own. **After updating Studiohand, restart Studiohand and then FreeCAD** (save your work first) to load the new bridge protocol. FreeCAD uses local port 9893; Omniverse uses 9892. If you previously installed the FreeCAD bridge from main, restart Studiohand then FreeCAD to refresh the old listener. Studiohand refreshes its bridge source when Studiohand restarts;
 restart FreeCAD to load a new bridge version. To uninstall it, remove `StudiohandBridge` from the user `Mod` directory
 (see `App.getUserAppDataDir()` in FreeCAD's console), close FreeCAD and reopen it. Removing FreeCAD from Studiohand's
 program list also prevents its FreeCAD commands from being dispatched.
@@ -31,20 +31,60 @@ and `--pc NAME` if needed.
 | Connection and open documents | `freecad status` |
 | Inspect object names, types, shape bounds and selection | `freecad inspect` |
 | Inspect individual properties | `freecad inspect Body` |
+| Discover installed format handlers | `freecad formats` |
+| Check shape validity and sketch/mesh diagnostics | `freecad validate` |
 | See the current viewport | `freecad shot` |
 | Start a new document without closing others | `freecad new Bracket` |
 | Run a modeling script | `freecad exec --code @model.py --why "Create parametric bracket" --document Bracket` |
 | Orient or frame the live view | `freecad view --view iso --fit` |
-| Undo the last document transaction | `freecad undo --document Bracket` |
+| Select objects by internal name | `freecad select Body,ImportedPart` |
+| Recompute | `freecad recompute --document Bracket` |
+| Undo / redo the last document transaction | `freecad undo --document Bracket` / `freecad redo --document Bracket` |
 | Save a version | `freecad save @/final/Bracket_v1.FCStd` |
 | Open an existing document | `freecad open @/final/Bracket_v1.FCStd` |
+| Switch to an already-open document | `freecad activate Bracket` |
+| Import geometry into the active document | `freecad import @/input/Imported.step --document Bracket` |
+| Merge another editable native document | `freecad import @/input/Other.FCStd --document Bracket` |
 | Export named objects to STEP | `freecad export @/final/Bracket.step --objects Body` |
 | Export to STL | `freecad export @/final/Bracket.stl --objects Body` |
+| Export all visible root objects | `freecad export @/final/Bracket.obj --all` |
+| Choose a registered optional exporter | `freecad export @/final/Drawing.dxf --objects Page --handler TechDrawGui` |
 
 Use internal document/object Names from status/inspect, not their editable labels. Exports default to the current
 selection if no names are passed. Save and export refuse an existing destination unless `--overwrite` is explicit.
+Incoming files can be transferred with Studiohand `put LOCAL --dest @/input/model.step`; outgoing files can
+be retrieved with `get @/final/model.step`. Imports do not close other documents; for predictable behavior start
+with `freecad new` for an isolated import or use the active-document guard. Exports stage files before publishing;
+sidecars (for example OBJ materials) are reported with each filename and byte count and will never overwrite
+existing sidecars. The primary output can be replaced only with explicit `--overwrite`; pick a fresh destination
+for multi-file exports. `--all` uses visible root objects rather than every intermediate PartDesign feature.
+
 Paths use Studiohand project and opened-folder permissions; `//` refers to the saved active FreeCAD document's directory.
 The CLI returns a local PNG for shots, including over the connected MCP tool.
+
+## Format support
+
+- Native **FCStd**: `open` opens an editable document, `import` merges objects into the active
+  document, and `save` preserves the full feature history.
+- Native geometry exchange: **STEP/STP**, **IGES/IGS**, **BREP/BRP**. IGES may represent surfaces
+  rather than a solid, depending on source geometry.
+- Mesh exchange: **STL**, **OBJ**, **PLY**, **OFF**. These are meshes, not native parametric feature trees.
+- Additional formats are discovered from the installed FreeCAD build/workbenches using `freecad formats`.
+  Depending on installation these can include 3MF, DXF, SVG, GLB/glTF, IFC, DAE, point clouds, FEM meshes
+  and TechDraw exports. Multiple handlers for the same suffix are selectable via `--handler`.
+  Registration is not proof that the handler can process every object type; optional dependencies, settings,
+  GUI dialogs, sidecar inputs and unusual assets can affect results. Optional handlers need Allow scripts.
+  The core handlers above have automated export/import round-trip tests with real FreeCAD Python modules.
+- **Full CAD Python** remains available with Allow scripts: use FreeCAD's native workbench APIs,
+  Part/PartDesign, Sketcher, Mesh, Assembly, TechDraw, FEM or installed extensions as appropriate.
+  Macro/script inputs are not executed by file import. For custom exporters that create nested asset trees,
+  a trusted script can handle the layout deliberately.
+
+Inspect imported object names, shape bounds, validity, solid count, sketch constraints and mesh facet counts;
+use `freecad validate` before export and `freecad shot` for a visual check. Valid topology does not establish
+load-bearing fitness or manufacturability. Imported/exported neutral geometry does not retain FCStd history.
+Long-running scripts and converters can exceed the live-request timeout; inspect before retrying.
+The bridge retries brief busy rejections only when the command was not queued, never an ambiguous timeout.
 
 ### Example modeling script
 
