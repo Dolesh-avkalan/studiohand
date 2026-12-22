@@ -5,6 +5,7 @@ No private reasoning text is retained: only its character count.
 import ctypes
 import json
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -81,8 +82,29 @@ class LinuxCounters:
     def close(self):
         pass
 
+def public_summary_prefix(text):
+    """Extract only the leading, explicitly public JSON summary; ignore other fields."""
+    match = re.match(r'\s*(?:\x60\x60\x60(?:json)?\s*)?\{\s*"summary"\s*:\s*(")', text)
+    if not match:
+        return "", False
+    value = text[match.start(1):]
+    try:
+        decoded, _ = json.JSONDecoder().raw_decode(value)
+        return (decoded[:1200], True) if isinstance(decoded, str) else ("", False)
+    except ValueError:
+        # Decode only complete JSON escapes in the partial string; never show code or
+        # arbitrary free-form output. The buffer is bounded independently of raw output.
+        tail = value[1:]
+        # Stop at a closing unescaped quotation mark (invalid JSON otherwise).
+        partial = re.match(r'(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*', tail).group(0)
+        try:
+            return json.loads('"' + partial + '"')[:1200], False
+        except (ValueError, UnicodeError):
+            return "", False
+
+
 class Telemetry:
-    def __init__(self):
+    def __init__(self, clean_summary=None):
         self.lock = threading.Lock()
         self.started = time.monotonic()
         self.request_start = None
@@ -91,6 +113,9 @@ class Telemetry:
         self.inference_seconds = 0.0
         self.finished_at = None
         self.content_chars = self.reasoning_chars = 0
+        self.summary_buffer = ""
+        self.summary_complete = False
+        self.clean_summary = clean_summary or (lambda value: value)
         self.usage = {}
         self.mode = "idle"
         self.memory = {}
@@ -123,6 +148,8 @@ class Telemetry:
             self.finished_at = None
             self.request_count += 1
             self.content_chars = self.reasoning_chars = 0
+            self.summary_buffer = ""
+            self.summary_complete = False
             self.usage = {}
             self.mode = "stream" if streaming else "non_stream"
 
@@ -137,6 +164,9 @@ class Telemetry:
                     self.first_output = time.monotonic()
                 self.content_chars += len(content)
                 self.reasoning_chars += len(reasoning)
+                if content and not self.summary_complete and len(self.summary_buffer) < 4096:
+                    self.summary_buffer += content[:4096-len(self.summary_buffer)]
+                    _, self.summary_complete = public_summary_prefix(self.summary_buffer)
 
     def set_usage(self, usage):
         if isinstance(usage, dict):
@@ -166,6 +196,8 @@ class Telemetry:
             actual=self.usage.get("completion_tokens")
             count=actual if actual is not None else estimate
             rate=round(count/max(generation,.001),2) if generation is not None and generation>=.5 else None
+            summary, _ = public_summary_prefix(self.summary_buffer)
+            summary = self.clean_summary(summary)
             return {"mode":self.mode,"request_count":self.request_count,
                     "request_active":self.request_start is not None and self.finished_at is None,
                     "request_elapsed_s":round(elapsed,1),"job_elapsed_s":round(now-self.started,1),
@@ -174,7 +206,7 @@ class Telemetry:
                     "generated_tokens":count,"token_count_source":"provider" if actual is not None else "estimated_chars_div_4",
                     "generation_tokens_per_s":rate,
                     "content_chars":self.content_chars,"reasoning_chars":self.reasoning_chars,
-                    "usage":dict(self.usage),
+                    "public_summary":summary,"usage":dict(self.usage),
                     "host_memory":dict(self.memory)}
 
 def read_sse(response, telemetry):
