@@ -111,6 +111,9 @@ TIERS = {
     "render_cancel": "C",             # stop a running render (agent's or user's)
     "restart_blender": "C",           # end a frozen Blender and start it again
     "job": "C",                       # run an approved script on this PC (outside Blender)
+    "worker_list": "A", "worker_history": "A", "worker_status": "A", "worker_result": "A",
+    "worker_submit": "C", "worker_cancel": "C", "worker_approve": "C", "worker_reject": "C",
+    "worker_tools": "A", "worker_transcript": "A",
     "job_status": "A",                # state / log / list of jobs (read-only)
     "feature": "A",                   # read the saved features of programs
     "feature_save": "B",              # save or remove one (runs nothing)
@@ -118,9 +121,15 @@ TIERS = {
     "blenders": "A",                  # the user's Blender and the headless workers
     "project_read": "A", "project_list": "A",
     "project_write": "B",             # the project's notes and recorded scripts
+    "kicad": "A",                     # native PCB IPC inspection
+    "kicad_edit": "B",                # live PCB edits with document guard
+    "kicad_file": "C",                # save, rule checks, production exports
     "freecad": "A",                   # live FreeCAD status, inspect, viewport
     "freecad_edit": "B",              # live document edits, view, undo, new
     "freecad_file": "C",              # open, save, export
+    "omniverse": "A",                 # read the live USD stage
+    "omniverse_edit": "B",            # edit isolated USD session-layer previews and twins
+    "omniverse_file": "C",            # export a managed USD layer
     "comfy": "A",                     # read ComfyUI (status, nodes, models, runs, canvas)
     "comfy_edit": "B",                # change the open graph; cancel a run; free VRAM
     "comfy_run": "C",                 # run a workflow, results into the project folder
@@ -1843,10 +1852,11 @@ _COMFY = {}
 # One command at a time touches Blender, files or ComfyUI. Waiting for the person's
 # approval happens outside this lock, so the window and status stay responsive.
 _RUN_LOCK = threading.RLock()
-NO_LOCK = {"job_status", "blenders", "project_read", "project_list"}
+WORKER_READ = {"worker_list", "worker_history", "worker_status", "worker_result", "worker_tools", "worker_transcript"}
+NO_LOCK = {*WORKER_READ, "worker_cancel", "worker_approve", "worker_reject", "job_status", "blenders", "project_read", "project_list"}
 
 
-def handle(cfg, cmd, cmd_id):
+def handle(cfg, cmd, cmd_id, guard=None):
     """Run one command: (response dict, tier). Never raises for command-level errors.
     cfg["_approve"](type, tier, project, payload) -> None to go on, or the reason for no."""
     ctype, payload = cmd.get("type", ""), cmd.get("payload") or {}
@@ -1857,6 +1867,8 @@ def handle(cfg, cmd, cmd_id):
                 "pc": cfg.get("gateway_name", "main"), "error": msg}, tier
     if not isinstance(payload, dict):
         return no("payload must be an object")
+    if guard and not guard():
+        return no("worker cancelled, timed out or paused")
     if tier is not None and tier in cfg["allow_tiers"]:
         if ctype in ("exec", "run_and_verify"):     # don't ask about code that can't run
             reason = check_code(payload.get("code", ""))
@@ -1871,8 +1883,12 @@ def handle(cfg, cmd, cmd_id):
             if why_not:
                 return no(why_not)
     if ctype in NO_LOCK:
+        if guard and not guard():
+            return no("worker cancelled, timed out or paused")
         return _handle(cfg, cmd, cmd_id)
     with _RUN_LOCK:
+        if guard and not guard():
+            return no("worker cancelled, timed out or paused")
         return _handle(cfg, cmd, cmd_id)
 
 
@@ -1964,6 +1980,18 @@ def _handle(cfg, cmd, cmd_id):
             return {**base, "status": "error", "error": str(e)}, tier
         return {**base, "status": "ok", "result": res,
                 "elapsed_ms": int((time.time() - started) * 1000)}, tier
+    if ctype in ("kicad", "kicad_edit", "kicad_file"):
+        try:
+            import kicad_adapter
+            res = kicad_adapter.run(cfg, SimpleNamespace(**globals()), ctype, payload)
+            shot = res.pop("_screenshot_b64", None)
+        except (ValueError, OSError, KeyError, TypeError) as e:
+            return {**base, "status": "error", "error": str(e)}, tier
+        out = {**base, "status": "ok", "result": res,
+               "elapsed_ms": int((time.time() - started) * 1000)}
+        if shot:
+            out["_screenshot_b64"] = shot
+        return out, tier
     if ctype in ("freecad", "freecad_edit", "freecad_file"):
         try:
             import freecad_bridge
@@ -1976,10 +2004,62 @@ def _handle(cfg, cmd, cmd_id):
         if shot:
             out["_screenshot_b64"] = shot
         return out, tier
+    if ctype in ("omniverse", "omniverse_edit", "omniverse_file"):
+        try:
+            here = str(Path(__file__).resolve().parent)
+            if here not in sys.path:
+                sys.path.insert(0, here)
+            import omniverse_adapter
+            dest = None
+            if ctype == "omniverse_file":
+                # Existing file/path guard applies before Kit is contacted.
+                dest = resolve_file(cfg, payload.get("dest"), write=True, exts={".usda"})
+                if os.path.exists(dest):
+                    raise ValueError("destination already exists; export a new version")
+            res = omniverse_adapter.run(cfg, ctype, payload)
+            extra = {}
+            if payload.get("action") == "shot":
+                b64 = res["image_b64"]
+                data = base64.b64decode(b64, validate=True)
+                if len(data) > 3_500_000 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+                    raise ValueError("invalid or oversized Omniverse viewport PNG")
+                extra["_screenshot_b64"] = b64
+                res = {"bytes": len(data)}
+            if dest:
+                usda = res["usda"]
+                if not isinstance(usda, str) or not usda.startswith("#usda") or len(usda) > 2_000_000:
+                    raise ValueError("invalid or oversized USD layer")
+                # Exclusive create: even a concurrent writer cannot be overwritten.
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                data = usda.encode("utf-8")
+                limit = _max_file_bytes(cfg)
+                if limit is not None and len(data) > limit:
+                    raise ValueError("USD layer exceeds file size limit")
+                with open(dest, "xb") as f:
+                    f.write(data)
+                res = {"path": dest, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        except (ValueError, OSError, KeyError, TypeError) as e:
+            return {**base, "status": "error", "error": str(e)}, tier
+        return {**base, "status": "ok", "result": res, **extra,
+                "elapsed_ms": int((time.time() - started) * 1000)}, tier
     if ctype in ("comfy", "comfy_edit", "comfy_run", "comfy_download"):
         try:
             res = _comfy().run(cfg, SimpleNamespace(**globals()), ctype, payload, proj)
         except (ValueError, OSError) as e:
+            return {**base, "status": "error", "error": str(e)}, tier
+        return {**base, "status": "ok", "result": res,
+                "elapsed_ms": int((time.time() - started) * 1000)}, tier
+    if ctype.startswith("worker_"):
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import llm_worker
+        helpers = types.SimpleNamespace(managed_dir=managed_dir, resolve_file=resolve_file,
+                                        utcnow=utcnow, _job_write=_job_write,
+                                        handle=handle, tiers=TIERS)
+        try:
+            res = llm_worker.dispatch(helpers, cfg, ctype, proj, payload)
+        except (OSError, ValueError, RuntimeError) as e:
             return {**base, "status": "error", "error": str(e)}, tier
         return {**base, "status": "ok", "result": res,
                 "elapsed_ms": int((time.time() - started) * 1000)}, tier

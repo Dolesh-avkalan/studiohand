@@ -1,0 +1,11 @@
+[package]
+version = "0.3.4"
+title = "Studiohand Omniverse Bridge"
+description = "Local authenticated USD editing, digital twin telemetry and viewport tools."
+category = "Developer"
+
+[dependencies]
+"omni.usd" = {}
+
+[[python.module]]
+name = "studiohand_omniverse"

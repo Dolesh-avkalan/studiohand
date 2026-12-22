@@ -28,6 +28,7 @@ flowchart LR
 
 ## Benefits
 
+- **Delegate to a local model.** [Magnitude workers](docs/worker.md) generate project drafts that your agent can review.
 - **Use the software you already have.** Any program with a command line works. No plugin has to exist for it.
 - **Work from anywhere.** The agent can be on the same PC, on another computer, or in a chat app in your browser. The work runs on your PC,
   with your files and your graphics card.
@@ -176,11 +177,12 @@ Pull requests are welcome, and so are forks.
 
 - [Remote access](docs/remote-access.md): Cloudflare and the MCP link, with pictures
 - [Setup](docs/setup.md): a second PC, the background Blender, updates, removing it
-- [Live FreeCAD](docs/freecad.md): connect the visible CAD window, model parametrically and save/export
+- [KiCad](docs/kicad.md): live PCB editor, design checks, fabrication files and 3D CAD exchange
+- [Live FreeCAD](docs/freecad.md): connect the visible CAD window, model parametrically, validate, import/export geometry and save native documents
 - [Safety](docs/safety.md): what is checked, and what is not
 - [Add a tool](docs/add-a-tool.md): any program, and how agents add features to it
 - [How it works](docs/design.md): the parts, and why it is built this way
-- [ComfyUI](docs/comfy.md) · [Blender add-on](docs/blender-addon.md) · [Project folders](docs/project-format.md)
+- [ComfyUI](docs/comfy.md) · [Omniverse (experimental)](docs/omniverse.md) · [Blender add-on](docs/blender-addon.md) · [Project folders](docs/project-format.md)
 
 **Run it from source** (Windows, Python 3.10 or newer):
 

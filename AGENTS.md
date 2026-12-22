@@ -1,7 +1,7 @@
 # Working through Studiohand
 
 You are an AI agent with access to the programs on a person's PC: any program with a command line that
-they added, and Blender (on screen and in the background), FreeCAD and ComfyUI in depth. Everything goes through
+they added, and Blender (on screen and in the background), FreeCAD, KiCad and ComfyUI in depth. Everything goes through
 one command line; the person can watch and pause it in the Studiohand window.
 
 ## Start
@@ -49,9 +49,27 @@ Note lasting decisions with `project note --name SLUG --kind decision --text "..
 For CAD, start with `studiohand freecad status`, then `freecad inspect` and `freecad shot`. These work in the
 person's open FreeCAD GUI. Use `freecad new NAME` to start a new document, then `freecad exec --code @model.py --why "..." --document NAME`
 with `App`, `Gui`, `Part`, `Sketcher` and `doc` available. FreeCAD scripts require the person's **Allow scripts** permission
-and are full Python, not Blender's script filter. Use dedicated file commands and save versions; don't close or overwrite
-the person's work. The `--document` guard uses the internal name reported by status. Inspect and take a viewport shot
-after each change. See [docs/freecad.md](docs/freecad.md) for setup.
+and are full Python, not Blender's script filter. Use `freecad formats` to discover installed handlers,
+`freecad import PATH` to insert geometry or merge another FCStd, and `freecad export PATH --objects NAME,NAME`
+or `--all` to exchange models. Use `put`/`get` to transfer bytes; use `freecad save` to preserve parametric history.
+Optional import/export handlers require Allow scripts; macro/script files are not geometry. Use `freecad activate NAME`
+to switch documents without closing them. Save versions; don't close or overwrite the person's work.
+The `--document` guard uses the internal name from status. Inspect, validate, and take a shot after edits.
+See [docs/freecad.md](docs/freecad.md) for setup and formats.
+
+## Live KiCad
+
+Start with `kicad status` and `kicad inspect`; use the returned board_id for each change or live snapshot.
+On Windows, the adapter verifies the restored named PCB Editor window against its IPC board.
+If ambiguous, ask the person to restore the intended editor and minimize others; never close their boards.
+KiCad 10 supports live PCB Editor IPC, not live schematic editing. Use `kicad outline`, `move`, `route`, `via`,
+`select`, `refill`, or full `kicad exec --code @pcb.py --board-id ID --why "..." ` with the owner's Allow scripts.
+PCB coordinates and widths are millimetres in typed commands (official KiPy wrappers use nanometres).
+Inspect pads and nets before routing; never invent electrical connectivity. Use `kicad drc` and inspect
+the report instead of treating a successful command as a clean design. `kicad shot` creates a render of a live
+snapshot, not a desktop capture. Use `kicad save` for a native version, and `kicad export step/glb/stl` for
+mechanical/visual exchange. Gerbers need explicit layer lists; drill output is separate. For schematic
+files and ERC/BOM/netlist use versioned saved .kicad_sch files and the KiCad CLI. See [docs/kicad.md](docs/kicad.md).
 
 ## Scripts in Blender
 
@@ -66,6 +84,7 @@ Write `studiohand` below as the command you were given (the installed `studiohan
 
 **Look and measure (read-only)**
 
+- live Omniverse USD stage -> `omniverse status` / `omniverse scene` / `omniverse shot` / `omniverse inspect --prim /World`
 - see through the camera, one or many frames -> `shot --mode render --frames 1-90:15 --scale 25 [--camera C]`
 - small detail (hand, finger, face) -> `shot --focus "Armature:J_Bip_L_Hand+" --frame N`
 - a movement in one image -> `shot --mode render --frames a-b:s --onion`
@@ -99,6 +118,7 @@ Write `studiohand` below as the command you were given (the installed `studiohan
 - render frames / mp4 to disk -> `render --frames A-B --out @/renders/x/f_ [--mp4] [--hide OBJ] --wait`
 - stop a running render (yours or the user's F12) and free Blender -> `cancel-render` (`--reload` if it shows in the main window)
 - run an approved GPU / ffmpeg script on the PC, outside Blender -> `job NAME --args "..." --detach --wait` (`job --list`; only scripts the person put there)
+- delegate a draft to a local LLM -> `worker list`, `worker submit --prompt @task.txt`, `worker status ID`, `worker result ID`, `worker cancel ID`
 - any other program on the PC (After Effects, Resolve, Nuke, Houdini, Reaper, ffmpeg, ...) -> `app list`; from its command line, with the output back: `app run NAME --args "..." --wait`; its window: `app open NAME --args "@/x.rpp"`, `app close NAME`
 - a ready-made feature of a program, or save what you worked out for next time -> `feature list`; `feature show NAME`; `feature run ffmpeg gif --set input=@/a.mp4 --set output=@/a.gif`; `feature save NAME --from @f.json`
 - the project's folder on the PC -> `folder`; then `@/blend/...`, `@/renders/...`, `@/ai/...` in any path
@@ -119,9 +139,17 @@ Write `studiohand` below as the command you were given (the installed `studiohan
 
 **FreeCAD (live CAD document)**
 
-- work in the live FreeCAD GUI -> `freecad status`, `freecad inspect`, `freecad shot`, `freecad exec --code @model.py --why "edit"`
-- create / open / save / export a document -> `freecad new NAME`, `freecad open PATH.FCStd`, `freecad save @/final/model.FCStd`, `freecad export @/final/model.step --objects Body`
-- change the view or undo -> `freecad view --view iso --fit`, `freecad undo`
+- work in the live FreeCAD GUI -> `freecad status`, `freecad inspect`, `freecad validate`, `freecad shot`, `freecad exec --code @model.py --why "edit"`
+- exchange geometry -> `freecad formats`, `freecad import PATH.step`, `freecad export @/final/model.stl --all` (or `--objects Body`)
+- manage native documents -> `freecad new NAME`, `freecad open PATH.FCStd`, `freecad activate NAME`, `freecad save @/final/model.FCStd`
+- select, recompute and frame the view -> `freecad select NAME,NAME`, `freecad recompute`, `freecad view --view iso --fit`, `freecad undo`, `freecad redo`
+
+**KiCad (live PCB editor and manufacturing files)**
+
+- live PCB editor -> `kicad status`, `kicad inspect`, `kicad shot --board-id ID` (rendered snapshot)
+- edit the live PCB -> `kicad outline --start 100 100 --end 140 130 --board-id ID --why "outline"`, `kicad move R1 --at 110 115 --board-id ID --why "place"`, `kicad route --net GND --points "110,115;120,115" --board-id ID --why "trace"`, `kicad via --net GND --at 120 115 --board-id ID --why "via"`
+- full live PCB scripting -> `kicad exec --code @pcb.py --board-id ID --why "edit"` (Allow scripts)
+- version/check/export -> `kicad new @/final/Board.kicad_pcb --why "create"`, `kicad save @/final/Board_v2.kicad_pcb --board-id ID --why "snapshot"`, `kicad drc --live --board-id ID --output @/final/drc.json --why "check"`, `kicad export step --live --board-id ID --output @/final/Board.step --why "CAD exchange"`
 
 **Project, session, setup**
 

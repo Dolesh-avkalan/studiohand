@@ -29,6 +29,7 @@ class FakeDoc:
         self.FileName = ""
         self.Objects = []
         self.UndoCount = 0
+        self.RedoCount = 0
         self.events = []
 
     def openTransaction(self, name):
@@ -47,6 +48,12 @@ class FakeDoc:
     def undo(self):
         self.events.append("undo")
         self.UndoCount -= 1
+        self.RedoCount += 1
+
+    def redo(self):
+        self.events.append("redo")
+        self.RedoCount -= 1
+        self.UndoCount += 1
 
     def getObject(self, name):
         return next((o for o in self.Objects if o.Name == name), None)
@@ -73,6 +80,16 @@ class FakeApp:
     def newDocument(self, name):
         self.ActiveDocument = self.docs[name] = FakeDoc(name)
         return self.ActiveDocument
+
+    def setActiveDocument(self, name):
+        self.ActiveDocument = self.docs[name]
+
+    def getImportType(self):
+        return {"DXF": ["importDXF", "importDXF"], "py": "FreeCADGui",
+                "FCMacro": "FreeCADGui", "stl": ["Mesh"]}
+
+    def getExportType(self):
+        return {"DXF": ["importDXF", "TechDrawGui"], "stl": ["Fem", "Mesh"]}
 
     def openDocument(self, path):
         doc = self.newDocument("Opened")
@@ -122,6 +139,8 @@ class Commands(unittest.TestCase):
         self.assertEqual(self.app.ActiveDocument.events, [("begin", "Studiohand: test"), "recompute", "commit"])
         self.cmd.run({"action": "undo"})
         self.assertIn("undo", self.app.ActiveDocument.events)
+        self.cmd.run({"action": "redo"})
+        self.assertIn("redo", self.app.ActiveDocument.events)
 
     def test_failed_script_aborts_transaction(self):
         with self.assertRaises(RuntimeError):
@@ -152,6 +171,57 @@ class Commands(unittest.TestCase):
             out = self.cmd.run({"action": "export", "path": str(export), "objects": ["Body"]})
         self.assertEqual(out["objects"], ["Body"])
         self.assertTrue(export.is_file())
+
+
+    def test_formats_and_activate(self):
+        result = self.cmd.run({"action": "formats"})
+        self.assertEqual(result["import"][".dxf"], ["importDXF"])
+        self.assertEqual(result["export"][".stl"], ["Mesh", "Fem"])
+        self.assertNotIn(".py", result["import"])
+        self.assertNotIn(".fcmacro", result["import"])
+        self.assertEqual(result["import"][".fcstd"], ["native merge"])
+        self.app.newDocument("Other")
+        self.cmd.run({"action": "activate", "name": "Design"})
+        self.assertEqual(self.app.ActiveDocument.Name, "Design")
+
+    def test_import_is_an_undoable_transaction(self):
+        doc = self.app.ActiveDocument
+        path = Path(self.tmp.name) / "object.dxf"
+        path.write_bytes(b"DXF")
+        def insert(path, target):
+            self.assertEqual(target, doc.Name)
+            doc.Objects.append(types.SimpleNamespace(Name="Imported", Label="Imported",
+                               TypeId="Part::Feature"))
+        with patch.dict(sys.modules, {"importDXF": types.SimpleNamespace(insert=insert)}):
+            out = self.cmd.run({"action": "import", "path": str(path), "handler": "importDXF"})
+            self.assertEqual(out["count"], 1)
+            self.assertEqual(out["added"][0]["name"], "Imported")
+            self.assertEqual(doc.events[-1], "commit")
+            with self.assertRaisesRegex(ValueError, "not registered"):
+                self.cmd.run({"action": "import", "path": str(path), "handler": "os"})
+        with patch.dict(sys.modules, {"importDXF": types.SimpleNamespace(insert=lambda *a: None)}):
+            with self.assertRaisesRegex(ValueError, "did not add"):
+                self.cmd.run({"action": "import", "path": str(path)})
+            self.assertEqual(doc.events[-1], "abort")
+
+    def test_multi_file_export_no_overwrite_of_sidecar(self):
+        obj = types.SimpleNamespace(Name="Body", Visibility=True)
+        self.app.ActiveDocument.Objects = [obj]
+        dest = Path(self.tmp.name) / "model.obj"
+        sidecar = dest.with_suffix(".mtl")
+        def export(objects, path):
+            self.assertEqual(objects, [obj])
+            p = Path(path)
+            p.write_bytes(b"OBJ")
+            p.with_suffix(".mtl").write_bytes(b"MTL")
+        with patch.dict(sys.modules, {"Mesh": types.SimpleNamespace(export=export)}):
+            result = self.cmd.run({"action": "export", "path": str(dest), "all": True})
+            self.assertEqual(len(result["files"]), 2)
+            self.assertEqual(sidecar.read_bytes(), b"MTL")
+            dest.write_bytes(b"existing")
+            with self.assertRaisesRegex(ValueError, "sidecar already exists"):
+                self.cmd.run({"action": "export", "path": str(dest), "all": True, "overwrite": True})
+            self.assertEqual(dest.read_bytes(), b"existing")
 
 
 class Gateway(unittest.TestCase):
@@ -195,6 +265,8 @@ class Gateway(unittest.TestCase):
             requests.append(payload)
             if payload["action"] == "status":
                 return {"document": {"name": "Design", "file": None}}
+            if payload["action"] == "formats":
+                return {"import": {".dxf": ["importDXF"]}, "export": {".dxf": ["importDXF"]}}
             return {"path": payload["path"]}
         with patch.object(adapter, "call", side_effect=call):
             result = self.run_cmd("freecad_file", action="save", path="@/final/model.FCStd")
@@ -207,6 +279,39 @@ class Gateway(unittest.TestCase):
             self.assertEqual(requests[-1]["action"], "status")
             bad = self.run_cmd("freecad_file", action="export", path="@/final/bad.exe")
             self.assertEqual(bad["status"], "error")
+
+    def test_dynamic_import_dispatch_and_permissions(self):
+        src = Path(self.cfg["project_root"]) / "input.dxf"
+        src.write_bytes(b"DXF")
+        def call(home, payload):
+            if payload["action"] == "status":
+                return {"document": {"name": "Design", "file": None}}
+            if payload["action"] == "formats":
+                return {"import": {".dxf": ["importDXF"]}, "export": {}}
+            return payload
+        with patch.object(adapter, "call", side_effect=call) as fn:
+            result = self.run_cmd("freecad_file", action="import", path=str(src))
+            self.assertEqual(result["status"], "ok", result)
+            self.assertEqual(fn.call_args.args[1]["handler"], "importDXF")
+            self.assertEqual(fn.call_args.args[1]["document"], "Design")
+            self.assertEqual(self.run_cmd("freecad_file", action="import", path=str(src), handler="os")["status"], "error")
+            self.assertEqual(self.run_cmd("freecad_file", action="import", path=str(src.with_suffix(".FCMacro")))["status"], "error")
+            self.cfg["app_scripts"] = []
+            self.assertIn("Allow scripts", self.run_cmd("freecad_file", action="import", path=str(src))["error"])
+            self.assertEqual(self.run_cmd("freecad_file", action="import", path=str(src.with_suffix(".stl")))["status"], "error")
+
+    def test_cli_formats_import_and_export(self):
+        parser = client.build_parser()
+        for action in ("formats", "validate"):
+            kind, _ = freecadcli.build(parser.parse_args(["freecad", action]))
+            self.assertEqual(kind, "freecad")
+            self.assertIsNone(mcpserver.refuse(["freecad", action], True))
+        kind, payload = freecadcli.build(parser.parse_args(["freecad", "import", "@/input/model.dxf", "--handler", "importDXF"]))
+        self.assertEqual(kind, "freecad_file")
+        self.assertEqual(payload["handler"], "importDXF")
+        self.assertIsNotNone(mcpserver.refuse(["freecad", "import", "model.dxf"], True))
+        kind, payload = freecadcli.build(parser.parse_args(["freecad", "export", "@/final/model.stl", "--all"]))
+        self.assertTrue(payload["all"])
 
     def test_screenshot_routed_to_existing_picture_channel(self):
         with patch.object(adapter, "call", return_value={"_screenshot_b64": "eA==", "document": {}}):

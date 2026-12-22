@@ -18,6 +18,7 @@ Work:
   exec --project P --code @f.py --why "..."   run Blender Python (kept in the project's scripts)
   shot, inspect, status, gn, attrs, verify    look and check
   render, save, export, open, undo            files and changes
+  omniverse ...                               Live USD stage inspection and previews
   comfy ...                                   ComfyUI: queue, models, workflows
   put / get / xfer / ls                       files on the PC (the folders the person opened)
   app, job                                    other programs and approved scripts
@@ -52,6 +53,7 @@ import capabilities as caps  # noqa: E402  (sibling module: the capability regis
 import mcpserver  # noqa: E402  (`mcp`: Studiohand as a connected tool)
 import recipes  # noqa: E402  (`feature`: saved features of programs)
 import comfycli  # noqa: E402  (`comfy`: ComfyUI on the PC)
+import kicadcli  # noqa: E402  (live PCB editor and CLI)
 import freecadcli  # noqa: E402  (live FreeCAD GUI)
 
 DEFAULT_TIMEOUT = 180
@@ -234,7 +236,7 @@ def _save_shots(resp, args=None):
         path.write_bytes(base64.b64decode(b64))
         return str(path)
     if one:
-        target = out if out and resp.get("type") in ("shot", "freecad") else (f"{prefix}_{cid}.png" if prefix else f"shots/{cid}.png")
+        target = out if out and resp.get("type") in ("shot", "freecad", "kicad") else (f"{prefix}_{cid}.png" if prefix else f"shots/{cid}.png")
         resp["screenshot"] = resp["screenshot_local"] = put(target, one)
     if many:
         resp["screenshots"] = resp["screenshots_local"] = [
@@ -247,7 +249,7 @@ def execute(cfg, ctype, payload, project, timeout, args=None, pc=None):
     connection problem. pc: which PC runs it (default --pc / the primary PC)."""
     pc = _pc(args, pc)
     blender = _blender(args)
-    if blender and not ctype.startswith("freecad") and isinstance(payload, dict) and "_blender" not in payload:
+    if blender and not ctype.startswith(("freecad", "omniverse", "kicad")) and isinstance(payload, dict) and "_blender" not in payload:
         payload = {**payload, "_blender": blender}
     try:
         resp = live_request(cfg, ctype, payload, timeout, project=project, pc=pc)
@@ -649,6 +651,9 @@ def _run(args, cfg):
         return run_cancel_render(cfg, args, project)
     if args.command == "restart-blender":
         return run_restart_blender(cfg, args, project)
+    if args.command == "worker":
+        payload = worker_payload(args)
+        return _emit(execute(cfg, "worker_" + args.action, payload, project, DEFAULT_TIMEOUT, args))
     if args.command == "job":
         return run_job(cfg, args, project)
     if args.command == "app":
@@ -659,11 +664,49 @@ def _run(args, cfg):
             return run_job(cfg, args, project, files, stdin)
         return recipes.run(args, lambda t, p: execute(cfg, t, {k: v for k, v in p.items() if v not in (None, False)},
                                                       project, DEFAULT_TIMEOUT, args), _emit, run_program)
+    if args.command == "kicad":
+        ctype, payload = kicadcli.build(args)
+        resp = execute(cfg, ctype, payload, project, getattr(args, "timeout", None) or DEFAULT_TIMEOUT, args)
+        _add_file_keys(resp)
+        return _emit(resp)
     if args.command == "freecad":
         ctype, payload = freecadcli.build(args)
         resp = execute(cfg, ctype, payload, project, getattr(args, "timeout", None) or DEFAULT_TIMEOUT, args)
         _add_file_keys(resp)
         return _emit(resp)
+    if args.command == "omniverse":
+        payload = {"action": args.action}
+        action = args.action
+        if action == "scene":
+            payload["limit"] = args.limit
+        elif action == "inspect":
+            payload["prim"] = args.prim
+        elif action not in ("status", "shot", "sim_status"):
+            if not (args.stage_id and args.why):
+                raise SystemExit("change/export requires --stage-id and --why; run omniverse status first")
+            payload.update(stage_id=args.stage_id, why=args.why)
+            if action == "preview":
+                if not args.name:
+                    raise SystemExit("preview requires --name")
+                payload.update(name=args.name, shape=args.shape, position=args.position, size=args.size)
+            elif action == "edit":
+                if not args.ops:
+                    raise SystemExit("edit requires --ops @operations.json")
+                raw = Path(args.ops[1:]).read_text(encoding="utf-8") if args.ops.startswith("@") else args.ops
+                payload["ops"] = json.loads(raw)
+            elif action == "tick":
+                payload["step"] = args.step
+            elif action == "export":
+                payload["dest"] = args.dest
+            elif action == "frame":
+                payload["prim"] = args.prim
+            elif action == "sim_start":
+                payload.update(engine=args.engine, duration=args.duration)
+            elif action == "sim_step":
+                payload["count"] = args.count
+        ctype = "omniverse" if action in ("status", "scene", "inspect", "shot", "sim_status") else (
+            "omniverse_file" if action == "export" else "omniverse_edit")
+        return _emit(execute(cfg, ctype, payload, project, DEFAULT_TIMEOUT, args))
     if args.command == "comfy":
         return run_comfy(cfg, args, project)
 
@@ -1208,6 +1251,24 @@ def _job_arg_list(args):
             raise SystemExit("job --args-json: must be a JSON list of strings")
         out += [str(a) for a in extra]
     return out
+
+
+def worker_payload(args):
+    def inline(value):
+        return Path(value[1:]).read_text("utf-8") if value.startswith("@") else value
+
+    p = {"id": args.id, "why": args.why, "offset": args.offset, "action_id": args.action_id}
+    if args.action == "submit":
+        if not args.prompt:
+            raise SystemExit("worker submit requires --prompt")
+        p.update(prompt=inline(args.prompt), model=args.model, inputs=args.inputs, output=args.output,
+                 context_length=args.context_length, max_tokens=args.max_tokens, timeout=args.job_timeout,
+                 format=args.format, reasoning_effort=args.reasoning_effort)
+        if args.schema:
+            p.update(schema=json.loads(inline(args.schema)), format="schema")
+        if args.tools:
+            p.update(tools=json.loads(inline(args.tools)), max_steps=args.max_steps)
+    return {k: v for k, v in p.items() if v is not None}
 
 
 def run_job(cfg, args, project, files=None, stdin=None):
@@ -1788,6 +1849,26 @@ def build_parser():
                         "and the recent runs")
     p.add_argument("--why", default=None)
 
+    p = sub.add_parser("worker", parents=[common], help="delegate a draft or software task to a local LLM")
+    p.add_argument("action", choices=("list", "submit", "status", "result", "cancel", "history", "tools",
+                                      "transcript", "approve", "reject"))
+    p.add_argument("id", nargs="?")
+    p.add_argument("--prompt")
+    p.add_argument("--model")
+    p.add_argument("--input", action="append", dest="inputs")
+    p.add_argument("--output")
+    p.add_argument("--context-length", type=int)
+    p.add_argument("--max-tokens", type=int)
+    p.add_argument("--job-timeout", type=int)
+    p.add_argument("--format", choices=("text", "json"))
+    p.add_argument("--schema")
+    p.add_argument("--reasoning-effort", choices=("none", "minimal", "low", "medium", "high", "xhigh"))
+    p.add_argument("--tools", help="JSON grants or @FILE")
+    p.add_argument("--max-steps", type=int)
+    p.add_argument("--action-id", help="exact pending action ID to approve or reject")
+    p.add_argument("--offset", type=int)
+    p.add_argument("--why")
+
     p = sub.add_parser("app", parents=[common],
                        help="the PC's other programs: list, open a window, close, or run one "
                             "from its command line and get its output (tier C)")
@@ -1815,6 +1896,24 @@ def build_parser():
     recipes.add_parser(sub, common)
     comfycli.add_parser(sub, common)
     freecadcli.add_parser(sub, common)
+    kicadcli.add_parser(sub, common)
+    p = sub.add_parser("omniverse", parents=[common],
+                       help="inspect and edit the live Omniverse stage, capture viewport and control simulation")
+    p.add_argument("action", choices=["status", "scene", "inspect", "preview", "build", "edit", "tick", "undo", "frame", "shot", "export", "physics_setup", "sim_status", "sim_start", "sim_pause", "sim_resume", "sim_step", "sim_stop", "sim_reset"])
+    p.add_argument("--limit", type=int, default=100, help="scene: maximum prims (1–200)")
+    p.add_argument("--prim", default=None, help="inspect: absolute USD prim path")
+    p.add_argument("--stage-id", default=None, help="preview: current stage ID from status")
+    p.add_argument("--name", default=None, help="preview: unique USD identifier")
+    p.add_argument("--shape", choices=["cube", "sphere"], default="cube")
+    p.add_argument("--position", type=float, nargs=3, default=[0.0, 0.0, 0.0])
+    p.add_argument("--size", type=float, default=1.0, help="cube side / sphere diameter, in stage units")
+    p.add_argument("--ops", default=None, help="edit: JSON operation list or @operations.json")
+    p.add_argument("--step", type=int, default=0, help="tick: deterministic simulated telemetry step")
+    p.add_argument("--engine", choices=["physx", "basic"], default="physx", help="sim_start: native PhysX or limited basic gravity solver")
+    p.add_argument("--duration", type=int, default=30, help="sim_start: simulation seconds, 1–120")
+    p.add_argument("--count", type=int, default=1, help="sim_step: fixed 1/60 s steps while paused, 1–60")
+    p.add_argument("--dest", default=None, help="export: new .usda file in a permitted project folder")
+    p.add_argument("--why", default=None, help="reason for the scene change or export")
 
     p = sub.add_parser("put", parents=[common],
                        help="upload a local file to the Blender PC (tier C)")

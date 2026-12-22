@@ -28,6 +28,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 
 | capability | use when | example | since |
 |---|---|---|---|
+| `omniverse` (omniverse) | inspect and capture the live Omniverse Kit stage, build/edit a managed digital twin, simulate telemetry and physics, undo or export USD | `omniverse scene --limit 20` | 0.1 |
 | `shot-render` (shot) | see what the camera sees, at one or several frames, in one call; or the viewport / window as the user sees it | `shot --mode render --frames 1-90:15 --scale 25 [--camera C]` | 0.1 |
 | `shot-focus` (shot) | a small detail (hand, finger, face, prop) is a few pixels in the camera render; look at it close up before judging it | `shot --focus "Armature:J_Bip_L_Hand+" --frame 30 [--view front] [--size 800]` | 0.1 |
 | `shot-onion` (shot) | judge a movement's path or smoothness in one image | `shot --frames 120-150:5 --onion [--focus "Armature:J_Bip_R_Hand+"]` | 0.1 |
@@ -50,6 +51,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 | `cancel-render` (cancel-render, render_cancel) | a render is running (busy_rendering in status, or commands answer 'Blender is rendering') and the user wants Blender free again: an agent render or one the user started with F12 / Ctrl+F12 and can't stop themselves | `cancel-render --project P   (then status: busy_rendering false)` | 0.1 |
 | `restart-blender` (restart-blender, restart_blender) | Blender does not answer (a blocking render or a script froze it, or it crashed) and the user is away: the gateway on the PC ends Blender and starts it again. Unsaved changes in the old Blender are lost | `restart-blender @/blend/x_v3.blend   (then status)` | 0.1 |
 | `job` (job, job_status) | work that needs the PC itself rather than Blender: ffmpeg, GPU tools, batches. Only scripts in the PC's jobs folder run, and only the person can put one there | `job encode_mp4 --detach --wait --args "--frames @/renders/f_%04d.png --start 1 --end 48 --out @/final/clip.mp4"` | 0.1 |
+| `worker` (worker, worker_list, worker_submit, worker_status, worker_result, worker_cancel, worker_history, worker_tools, worker_transcript, worker_approve, worker_reject) | delegate asynchronous text, JSON, script generation or actual software tasks to Magnitude on this PC. Grant tool commands, review exact pending actions and inspect execution transcripts. | `worker submit --model MODEL --prompt "Review this file" --input @/ai/draft.py --why "Check draft"` | 0.1 |
 | `app` (app) | the work needs another program on the PC: run it from its command line on project files (a Nuke or After Effects render, a Houdini script, an ffmpeg convert) and read its output, or open and close its window. Only programs the person added in the Studiohand window. It can't click inside a window | `app list   then   app run ffmpeg --args "-i @/renders/a.mov @/final/a.mp4" --wait` | 0.1 |
 | `feature` (feature) | before working out a program's command line: look for a saved feature. And after: when a command worked and will be needed again, or the person asks for a new feature of a program, save it, so every agent on this PC can use it in one line | `feature run ffmpeg preview --set input=@/renders/a.mov --set output=@/final/a.mp4 --wait` | 0.6 |
 | `blenders` (blenders) | the user works in their Blender and wants you in a separate one: a headless worker the gateway runs on the same PC. Start it with `restart-blender --blender worker [FILE]`, then every command with `--blender worker`. One .blend can be open in only one Blender: work on a copy (save --dest @/blend/NAME_worker.blend) and hand results back as files, renders or a saved version | `export STUDIOHAND_BLENDER=worker; restart-blender @/blend/shot_worker.blend; status; exec --code @step.py; render --frames 1-48 --out @/renders/w/f_ --wait` | 0.1 |
@@ -58,7 +60,8 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 | `files` (put, get) | move files between you and the PC | `put music.mp3 --dest //Audio/ \| get //Renders/f001.png \| get //Renders/f_####.png --frames 1-90:10` | 0.1 |
 | `pair` (pair, mcp) | the person gave you an address and this computer is not connected yet, or your key was refused | `pair https://broker.example --name "Claude Code" \| pair --code ABCD-EFGH-JKMN` | 0.2 |
 | `pcs` (xfer, pcs) | there is more than one PC (each runs Studiohand and is connected to the same cloud broker): see which are online, run a command on one of them, or copy a file (render, asset, .blend) from one to another | `pcs \| xfer @/renders/teaser.mp4 --from studio --to laptop --dest @/final/ \| ls --path @/ --pc laptop` | 0.1 |
-| `freecad` (freecad, freecad_edit, freecad_file) | inspect and edit the live FreeCAD CAD document, parametric solids, Sketcher constraints and assemblies, or create a viewport image / export a model | `freecad inspect \| freecad exec --code @model.py --why "add a constrained sketch" \| freecad shot` | 0.8.0 |
+| `kicad` (kicad, kicad_edit, kicad_file) | design or inspect PCBs in the live KiCad 10 PCB Editor, position footprints, route traces and vias, run DRC/ERC, produce Gerbers/drill/BOM/netlist/STEP/GLB/STL and 3D board images | `kicad status \| kicad inspect --kind footprints \| kicad drc --live --board-id ID --output @/final/drc.json --why "check"` | 0.8.0 |
+| `freecad` (freecad, freecad_edit, freecad_file) | live FreeCAD CAD: inspect and validate parametric solids, sketches, assemblies and meshes, build with full CAD Python, import/export CAD geometry and exchange files with other apps | `freecad formats \| freecad import @/input/part.step \| freecad inspect \| freecad exec --code @model.py --why "edit" \| freecad validate \| freecad export @/final/part.stl --all` | 0.8.0 |
 | `comfy` (comfy, comfy_edit, comfy_run, comfy_download) | generate or process images / video with ComfyUI on the PC (local models, no credits): run any workflow, build one node by node, or edit the graph the user has open, like exec does in Blender. Paid cloud nodes are refused | `comfy run krea2-t2i --set prompt="a glass pen on slate" --set width=1024 --wait \| comfy canvas edit '[{"op":"set","node":8,"widget":"steps","value":12}]'` | 0.1 |
 | `agent-keys` (agent.fcurves, agent.keys, agent.clear_keys, agent.scene) | keyframes in Blender 5 layered actions: list, read, delete (whole curves or a frame range) | `agent.fcurves(obj); agent.keys(obj, 'Press'); agent.clear_keys(obj, r'CTRL_Hand.*location', start=72)` | 0.1 |
 | `agent-nodes` (agent.arrange_nodes, agent.node_report) | after building or changing a node graph, or to clean up spaghetti: lay it out and wire it like an electrician (frames left to right by data flow, columns, wires in their own lanes through reroutes, never behind a node, local copies of input nodes per frame, a Group Input per frame) so the user and any agent can read it frame by frame from screenshots; then list what still makes it hard to read | `result = agent.arrange_nodes('IR_InkTrail'); result['report'] = agent.node_report('IR_InkTrail')` | 0.1 |
@@ -70,6 +73,28 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 | `capabilities` (capabilities) | before building a workaround: is there a command for this? | `capabilities --search undo` | 0.1 |
 
 ## Options
+
+### omniverse
+
+- `status | scene | inspect | shot | sim_status`: read live stage, list prims, inspect attributes, capture the viewport and monitor simulation (tier A)
+- `preview | build | edit | tick | undo | frame`: create a session-layer preview, build a manufacturing cell, apply structured operations, simulate telemetry, undo one managed transaction or frame an existing prim (tier B)
+- `physics_setup`: add isolated collision tray and three rigid body crates to the managed twin (tier B)
+- `sim_start | sim_pause | sim_resume | sim_step | sim_stop | sim_reset`: run or control fixed-step physics and simulated telemetry (tier B)
+- `--engine physx|basic`: sim_start: native PhysX by default; basic is explicit limited gravity/plane collision
+- `--duration N`: sim_start: maximum simulated seconds (1–120, default 30)
+- `--count N`: sim_step: number of fixed steps while paused (1–60, default 1)
+- `export`: export the managed layer as a new USDA file (tier C)
+- `--limit N`: scene: 1–200 prims
+- `--prim PATH`: inspect: absolute USD prim path
+- `--stage-id ID`: stage ID from status for all mutations; refuses if the user switched stages
+- `--name NAME`: preview: unique USD identifier; /StudiohandPreview_NAME must not exist
+- `--shape cube|sphere`: preview primitive (cube or sphere)
+- `--position X Y Z`: preview: position in stage units
+- `--size N`: preview: cube side length / sphere diameter in stage units
+- `--ops @FILE`: edit: JSON list of create/update operations under /StudiohandTwin; local meters and Z-up
+- `--step N`: tick: simulated telemetry step (0–100000)
+- `--dest PATH`: export: new .usda destination in an approved folder
+- `--why TEXT`: reason shown in Studiohand for edits or export
 
 ### shot-render
 
@@ -260,6 +285,23 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 - `--list`: the PC's scripts, approved or not (with fingerprints), and recent runs
 - `--why TEXT`: reason, for the log
 
+### worker
+
+- `list | history`: test connectivity and list model IDs, or show recent project jobs
+- `submit --prompt TEXT`: start a job, or use --prompt @FILE with MCP files
+- `--model ID`: override the locally configured model
+- `--input @/PATH`: UTF-8 project input (repeatable)
+- `--output NAME`: new draft filename under @/ai/workers/ID/
+- `--context-length N / --max-tokens N / --job-timeout S`: lower local context, generation and time limits
+- `--format text|json / --schema @FILE`: request text, JSON object or strict object schema
+- `status ID | result ID [--offset N] | cancel ID`: check log, read draft by character offset or stop
+- `tools | transcript ID`: discover gateway command types or read the paginated action log
+- `--reasoning-effort LEVEL`: model-supported reasoning mode; none for fast tool tasks on Gemma
+- `--tools @FILE`: job-specific JSON grants for iterative software commands
+- `--max-steps N`: maximum delegated tool actions (1-24, default 8)
+- `approve ID --action-id ACTION | reject ID --action-id ACTION`: decide the exact pending command
+- `--why TEXT`: intent for the Studiohand window
+
 ### app
 
 - `list | open NAME | close NAME | run NAME`: what to do; `list` shows the programs and whether each is open
@@ -329,20 +371,50 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 - `xfer --overwrite`: replace an existing file on the target PC
 - `--pc NAME (any command)`: run it on that PC; default STUDIOHAND_PC, else the primary PC. @/ paths use that PC's workspace
 
+### kicad
+
+- `status`: live KiCad IPC version, board name, board_id, CLI availability and verified Windows editor/window selection
+- `inspect`: page footprints (with --ref for pads), nets, tracks, vias, shapes, zones or selection
+- `--kind KIND / --limit / --offset`: bounded inspection paging
+- `shot --board-id ID [--out PATH]`: 3D PNG of an ephemeral live-board snapshot, not the GUI viewport
+- `outline --start X Y --end X Y`: create a rectangle on Edge.Cuts if none exists (coordinates in mm)
+- `move REF --at X Y [--rotation DEG]`: position an existing unlocked footprint
+- `route --net NAME --points 'X,Y;X,Y' --layer F.Cu --width MM`: add explicit traces on an enabled copper layer; no auto-router
+- `via --net NAME --at X Y --diameter MM --drill MM`: add a through via on an existing net
+- `select --refs REF,REF / refill`: select footprints or refill copper zones
+- `exec --code @FILE`: official kipy PCB API in a dedicated Python process; one commit, full Python with owner opt-in
+- `--board-id ID --why REASON`: required on live edits/snapshots; protects against changed/restarted boards
+- `new PATH`: create a blank .kicad_pcb or .kicad_sch on disk; open it in KiCad manually
+- `save PATH [--include-project]`: save a versioned copy of the live PCB; optionally include project settings
+- `drc / erc --input PATH --output PATH.json`: native KiCad checks on a saved PCB/schematic; check_passed distinguishes violations from CLI errors
+- `export FORMAT --input PATH --output DEST`: gerbers, drill, step, glb, stl, pos, pcb-pdf, sch-pdf, netlist, bom; output must be new
+- `--live --board-id ID`: for PCB DRC/exports/render, use a temporary copy of current in-memory PCB and project settings instead of saved input
+- `--layers F.Cu,B.Cu,Edge.Cuts`: required for gerbers/PCB PDF; list all relevant layers explicitly
+- `--board-only`: STEP/GLB/STL: exclude component 3D models
+- `render --input PATH --output PATH.png`: native KiCad 3D render from saved PCB or --live snapshot
+
 ### freecad
 
 - `status`: live FreeCAD version, active document and open documents
-- `inspect [NAME]`: object tree, dimensions, shape validity, and selected objects; one object includes properties
+- `formats`: discover installed import/export suffixes and handler choices; optional handlers require Allow scripts
+- `inspect [NAME]`: object tree, dimensions, validity, solids, meshes, sketch constraints, state and selection; NAME includes properties
+- `validate`: report invalid objects and shape/mesh/sketch diagnostics (not an engineering safety certification)
 - `shot [-o PATH]`: PNG of the current 3D viewport
 - `new [NAME]`: create a new live document without closing existing documents
-- `exec --code @FILE --why REASON`: run Python in the active document; requires the owner's Allow scripts permission
-- `--document NAME`: optional guard: refuse if a different document is active
-- `view --view iso|front|rear|top|bottom|left|right --fit`: orient or frame the model in the live window
-- `undo`: undo the latest FreeCAD document transaction (including the user's; inspect before undoing)
-- `open PATH.FCStd`: open a saved document in the live GUI without closing other documents
-- `save PATH.FCStd`: save a version; explicit --overwrite required for an existing file
-- `export PATH.step|PATH.stl --objects NAME,NAME`: export explicit internal object names or the current selection
-- `--overwrite`: replace an existing output with the owner's permission
+- `activate NAME`: switch to an already-open document by internal Name
+- `exec --code @FILE --why REASON`: full FreeCAD Python in the active document; requires the owner's Allow scripts permission
+- `--document NAME`: guard: refuse if a different document is active (for operations on a document)
+- `view --view iso|front|rear|top|bottom|left|right --fit`: orient or frame the live viewport
+- `select NAME,NAME`: select by internal object names; no names clear selection
+- `recompute`: recompute the active document
+- `undo / redo`: undo or redo the active document transaction; inspect before use
+- `open PATH.FCStd`: open a saved native document without closing other documents
+- `import PATH`: insert geometry or merge a native FCStd into the active document; see formats
+- `save PATH.FCStd`: save native editable parametric history; explicit --overwrite required for an existing file
+- `export PATH --objects NAME,NAME`: export exact named objects or current selection; STEP, BREP, IGES, STL, OBJ, PLY, OFF plus installed handlers
+- `export PATH --all`: export visible root objects (avoiding duplicate history features)
+- `--handler MODULE`: choose a registered importer/exporter shown by formats (optional handlers require Allow scripts)
+- `--overwrite`: replace an existing primary output with owner's permission; existing sidecars are never overwritten
 - `--out PATH`: shot: local PNG destination
 
 ### comfy

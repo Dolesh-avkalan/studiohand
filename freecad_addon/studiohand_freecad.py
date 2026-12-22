@@ -4,21 +4,105 @@ import base64
 import contextlib
 import hmac
 import io
+import importlib
 import json
 import os
 import queue
 import secrets
+import shutil
 import tempfile
 import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = 1
-PORT = 9892
+VERSION = 2
+PORT = 9893
 MAX_REQUEST = 1024 * 1024
 MAX_REPLY = 12 * 1024 * 1024
 VIEWS = {"iso": "viewAxonometric", "front": "viewFront", "rear": "viewRear",
          "top": "viewTop", "bottom": "viewBottom", "left": "viewLeft", "right": "viewRight"}
+
+
+# Deterministic, built-in handlers (also available in non-GUI FreeCAD tests).
+CORE_FORMATS = {
+    ".step": "Import", ".stp": "Import", ".iges": "Part", ".igs": "Part",
+    ".brep": "Part", ".brp": "Part",
+    ".stl": "Mesh", ".obj": "Mesh", ".ply": "Mesh", ".off": "Mesh",
+}
+SCRIPT_EXTS = {".py", ".pyw", ".pyc", ".pyo", ".fcmacro", ".fcscript", ".meshpy"}
+
+
+def formats(app):
+    """Discover installed handlers; macro/script formats are never file commands."""
+    result = {}
+    for action, method in (("import", "getImportType"), ("export", "getExportType")):
+        table = {ext: [mod] for ext, mod in CORE_FORMATS.items()}
+        getter = getattr(app, method, None)
+        if callable(getter):
+            for ext, mods in getter().items():
+                ext = "." + ext.lower().lstrip(".")
+                if ext in SCRIPT_EXTS or ext == ".fcstd":
+                    continue
+                # Some FreeCAD builds return duplicate module names in a list.
+                if isinstance(mods, str):
+                    mods = [mods]
+                for mod in mods:
+                    if isinstance(mod, str) and mod not in table.setdefault(ext, []):
+                        table[ext].append(mod)
+        result[action] = {ext: names for ext, names in sorted(table.items()) if names}
+    result["import"][".fcstd"] = ["native merge"]
+    return result
+
+
+def format_handler(app, action, path, requested=None):
+    table = formats(app)[action]
+    name = Path(path).name.lower()
+    ext = next((ext for ext in sorted(table, key=len, reverse=True) if name.endswith(ext)), None)
+    if ext is None:
+        raise ValueError("Unsupported FreeCAD format; run freecad formats")
+    choices = table[ext]
+    handler = requested or choices[0]
+    if handler not in choices:
+        raise ValueError("Handler is not registered for this extension; run freecad formats")
+    return ext, handler
+
+
+def _publish_export(path, objects, writer, overwrite):
+    """Stage exporter output (including sidecars); refuse existing sidecars."""
+    dest = Path(path)
+    with tempfile.TemporaryDirectory(prefix=".studiohand-export-", dir=dest.parent) as tmp:
+        staging = Path(tmp)
+        writer(objects, str(staging / dest.name))
+        if not (staging / dest.name).is_file() or not (staging / dest.name).stat().st_size:
+            raise ValueError("FreeCAD did not create a nonempty export")
+        outputs = sorted(staging.iterdir(), key=lambda p: (p.name == dest.name, p.name))
+        for source in outputs:
+            # Keep all outputs in the approved destination directory. Plugins
+            # which generate nested assets should be used via trusted scripts.
+            if source.is_symlink() or not source.is_file():
+                raise ValueError("Exporter created unsupported nested or linked assets")
+            target = dest.parent / source.name
+            if target.is_symlink() or (target.exists() and (target != dest or not overwrite)):
+                raise ValueError("Export destination or sidecar already exists: " + str(target))
+        created = []
+        try:
+            for source in outputs:
+                target = dest.parent / source.name
+                if target == dest and overwrite:
+                    os.replace(source, target)
+                else:
+                    # Exclusive creation prevents races with a person/other process.
+                    with target.open("xb") as stream:
+                        created.append(target)
+                        with source.open("rb") as fh:
+                            shutil.copyfileobj(fh, stream)
+        except BaseException:
+            for target in created:
+                target.unlink(missing_ok=True)
+            raise
+        return [{"path": str(dest.parent / p.name),
+                 "bytes": (dest.parent / p.name).stat().st_size} for p in outputs]
 
 
 def _jsonable(value):
@@ -58,6 +142,21 @@ class Commands:
                 "document": self._document(doc) if doc else None,
                 "documents": [self._document(d) for d in self.app.listDocuments().values()]}
 
+    def _transaction(self, doc, why):
+        @contextlib.contextmanager
+        def transaction():
+            if getattr(doc, "UndoMode", 1) == 0:
+                doc.UndoMode = 1
+            doc.openTransaction("Studiohand: " + str(why)[:120])
+            try:
+                yield
+                doc.recompute()
+                doc.commitTransaction()
+            except BaseException:
+                doc.abortTransaction()
+                raise
+        return transaction()
+
     def _document(self, doc):
         try:
             dirty = bool(self.gui.getDocument(doc.Name).Modified)
@@ -73,14 +172,26 @@ class Commands:
         view = getattr(obj, "ViewObject", None)
         data = {"name": obj.Name, "label": obj.Label, "type": obj.TypeId,
                 "visible": bool(getattr(view, "Visibility", False)),
-                "children": list(dict.fromkeys(x.Name for x in getattr(obj, "OutList", [])))}
+                "children": list(dict.fromkeys(x.Name for x in getattr(obj, "OutList", []))),
+                "state": [str(x) for x in getattr(obj, "State", [])]}
         shape = getattr(obj, "Shape", None)
         # Infinite datum planes/axes are reference geometry, not measurable solids.
         if shape is not None and not shape.isNull() and obj.TypeId not in ("App::Line", "App::Plane"):
             bb = shape.BoundBox
             data["shape"] = {"valid": bool(shape.isValid()), "volume_mm3": shape.Volume,
                              "faces": len(shape.Faces), "edges": len(shape.Edges),
+                             "solids": len(shape.Solids), "area_mm2": shape.Area,
                              "bounds_mm": [bb.XLength, bb.YLength, bb.ZLength]}
+        mesh = getattr(obj, "Mesh", None)
+        if mesh is not None:
+            bb = mesh.BoundBox
+            data["mesh"] = {"facets": mesh.CountFacets, "points": mesh.CountPoints,
+                            "closed_solid": bool(mesh.isSolid()) if mesh.CountFacets else False,
+                            "bounds_mm": [bb.XLength, bb.YLength, bb.ZLength]}
+        if getattr(obj, "TypeId", "") == "Sketcher::SketchObject":
+            data["sketch"] = {"fully_constrained": getattr(obj, "FullyConstrained", None),
+                              "degrees_of_freedom": getattr(obj, "DoF", None),
+                              "constraints": getattr(obj, "ConstraintCount", None)}
         if properties:
             data["properties"] = {name: str(getattr(obj, name, ""))[:2000]
                                   for name in obj.PropertiesList[:200]}
@@ -90,6 +201,14 @@ class Commands:
         action, app, gui = request.get("action"), self.app, self.gui
         if action == "status":
             return self.status()
+        if action == "formats":
+            return formats(app)
+        if action == "activate":
+            name = request["name"]
+            if name not in app.listDocuments():
+                raise ValueError("Document not found; run freecad status")
+            app.setActiveDocument(name)
+            return self._document(app.ActiveDocument)
         if action == "new":
             label = str(request.get("name") or "Studiohand")
             doc = app.newDocument(label)
@@ -110,6 +229,26 @@ class Commands:
             return {"document": self._document(doc), "objects": objects,
                     "selected": [o.Name for o in gui.Selection.getSelection() if o.Document == doc],
                     "truncated": not target and len(doc.Objects) > 500}
+        if action == "validate":
+            objects = [self._object(o) for o in doc.Objects
+                       if getattr(o, "TypeId", "") not in ("App::Line", "App::Plane", "App::Origin")]
+            invalid = [o["name"] for o in objects if o.get("shape", {}).get("valid") is False
+                       or any(any(word in state.lower() for word in ("invalid", "error")) for state in o["state"])]
+            return {"document": self._document(doc), "valid": not invalid,
+                    "invalid_objects": invalid, "objects": objects[:500],
+                    "truncated": len(objects) > 500}
+        if action == "select":
+            names = request["objects"]
+            objects = [doc.getObject(name) for name in names]
+            if any(o is None for o in objects):
+                raise ValueError("Object not found; use internal Names from inspect")
+            gui.Selection.clearSelection()
+            for obj in objects:
+                gui.Selection.addSelection(obj)
+            return {"selected": names}
+        if action == "recompute":
+            doc.recompute()
+            return self._document(doc)
         if action == "shot":
             view = gui.activeDocument().activeView()
             with tempfile.TemporaryDirectory(prefix="shot-", dir=self.home) as folder:
@@ -133,28 +272,20 @@ class Commands:
             code = compile(request["code"], "<Studiohand FreeCAD>", "exec")
             namespace = {"App": app, "Gui": gui, "FreeCAD": app, "FreeCADGui": gui,
                          "Part": Part, "Sketcher": Sketcher, "doc": doc, "result": None}
-            stdout = io.StringIO()
-            if getattr(doc, "UndoMode", 1) == 0:
-                doc.UndoMode = 1  # enable the document's undo stack before modifying it
-            doc.openTransaction("Studiohand: " + str(request.get("why") or "edit")[:120])
-            try:
-                with contextlib.redirect_stdout(stdout):
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with self._transaction(doc, request.get("why") or "edit"):
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                     exec(code, namespace, namespace)
-                    doc.recompute()
-                doc.commitTransaction()
-            except BaseException:
-                doc.abortTransaction()
-                raise
             try:
                 value = _jsonable(namespace.get("result"))
             except (ValueError, TypeError, RecursionError):
                 value = "<result could not be serialized; the edit was committed>"
             return {"document": self._document(doc), "result": value,
-                    "stdout": stdout.getvalue()[-16000:]}
-        if action == "undo":
-            if doc.UndoCount == 0:
-                raise ValueError("Nothing to undo")
-            doc.undo()
+                    "stdout": stdout.getvalue()[-16000:], "stderr": stderr.getvalue()[-16000:]}
+        if action in ("undo", "redo"):
+            if getattr(doc, "UndoCount" if action == "undo" else "RedoCount", 0) == 0:
+                raise ValueError("Nothing to " + action)
+            getattr(doc, action)()
             doc.recompute()
             return self._document(doc)
         if action == "save":
@@ -166,25 +297,50 @@ class Commands:
             if not Path(path).is_file():
                 raise ValueError("FreeCAD did not save the document")
             return self._document(doc)
+        if action == "import":
+            path = request["path"]
+            if not Path(path).is_file():
+                raise ValueError("Import file not found")
+            ext, handler = format_handler(app, action, path, request.get("handler"))
+            before = {obj.Name for obj in doc.Objects}
+            with self._transaction(doc, request.get("why") or "import " + Path(path).name):
+                if ext == ".fcstd":
+                    doc.mergeProject(path)
+                else:
+                    reader = getattr(importlib.import_module(handler), "insert", None)
+                    if not callable(reader):
+                        raise ValueError("Registered handler has no insert API: " + handler)
+                    reader(path, doc.Name)
+                if app.ActiveDocument is None or app.ActiveDocument.Name != doc.Name:
+                    raise ValueError("Importer changed the active document; inspect before continuing")
+                added = [obj for obj in doc.Objects if obj.Name not in before]
+                if not added:
+                    raise ValueError("Importer did not add any objects")
+            return {"document": self._document(doc), "handler": handler,
+                    "added": [self._object(o) for o in added[:500]], "count": len(added)}
         if action == "export":
             path = request["path"]
             if os.path.exists(path) and not request.get("overwrite"):
                 raise ValueError("File exists; use --overwrite to replace it")
             names = request.get("objects") or []
-            objects = ([doc.getObject(name) for name in names] if names else
-                       [o for o in gui.Selection.getSelection() if o.Document == doc])
-            if not objects or any(o is None for o in objects):
-                raise ValueError("Select objects in FreeCAD or pass their internal names with --objects")
-            doc.recompute()
-            if Path(path).suffix.lower() == ".stl":
-                import Mesh
-                Mesh.export(objects, path)
+            if request.get("all"):
+                roots = getattr(doc, "RootObjects", None)
+                if roots is None:
+                    roots = [o for o in doc.Objects if not getattr(o, "InList", [])]
+                objects = [o for o in roots if getattr(o, "Visibility", True)
+                           and getattr(o, "TypeId", "") not in ("App::Origin", "App::Line", "App::Plane")]
             else:
-                import Import
-                Import.export(objects, path)
-            if not Path(path).is_file():
-                raise ValueError("FreeCAD did not create the export")
-            return {"path": path, "objects": [o.Name for o in objects]}
+                objects = ([doc.getObject(name) for name in names] if names else
+                           [o for o in gui.Selection.getSelection() if o.Document == doc])
+            if not objects or any(o is None for o in objects):
+                raise ValueError("Select objects, use --objects internal Names, or --all for visible root objects")
+            doc.recompute()
+            _, handler = format_handler(app, action, path, request.get("handler"))
+            writer = getattr(importlib.import_module(handler), "export", None)
+            if not callable(writer):
+                raise ValueError("Registered handler has no export API: " + handler)
+            outputs = _publish_export(path, objects, writer, request.get("overwrite") is True)
+            return {"path": path, "handler": handler, "objects": [o.Name for o in objects], "files": outputs}
         raise ValueError("Unknown FreeCAD action")
 
 
@@ -292,7 +448,7 @@ class Bridge:
             result = self.commands.run(job["payload"])
             job["reply"] = {"status": "ok", "result": result}
         except BaseException as exc:
-            job["reply"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}"[:2000]}
+            job["reply"] = {"status": "error", "error": f"{type(exc).__name__}: {exc}\n{traceback.format_exc()[-4000:]}"[:6000]}
         finally:
             self.busy.release()
             job["done"].set()

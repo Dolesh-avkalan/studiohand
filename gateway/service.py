@@ -26,6 +26,7 @@ for _p in (str(ROOT), str(ROOT / "client"), str(ROOT / "gateway")):
 import gateway as gw  # noqa: E402
 import features
 import freecad_bridge
+import kicad_adapter
 import probe  # noqa: E402
 import relay_crypto as rc  # noqa: E402
 import remote  # noqa: E402
@@ -42,6 +43,8 @@ SEEN_MAX = 500
 PART = 500_000          # characters in one message to the broker
 # what the person reads in an approval request
 WORDS = {
+    "worker_submit": "generate a draft with a local model", "worker_cancel": "cancel local inference",
+    "worker_approve": "approve the local worker action", "worker_reject": "reject the local worker action",
     "exec": "run a script in Blender", "run_and_verify": "run a script in Blender and check it",
     "undo": "undo changes in Blender", "save": "save a Blender file", "open": "open another Blender file",
     "export": "export from Blender", "render": "start a render", "render_cancel": "stop a render",
@@ -49,8 +52,12 @@ WORDS = {
     "put": "write a file", "rm": "move files to the trash folder", "mixdown": "write an audio file",
     "folder": "make the project's folders", "app": "open or close a program",
     "feature_save": "save a feature of a program", "job": "run a script on this PC",
+    "kicad_edit": "edit the live KiCad PCB",
+    "kicad_file": "create a KiCad board, save a version, run checks or export files",
     "freecad_edit": "change the live FreeCAD document",
-    "freecad_file": "open, save or export a FreeCAD document",
+    "freecad_file": "open, import, save or export a FreeCAD document",
+    "omniverse_edit": "edit the isolated Omniverse scene layer, frame the viewport or control simulation",
+    "omniverse_file": "export the managed Omniverse USD layer",
     "comfy_edit": "change ComfyUI", "comfy_run": "run a ComfyUI workflow",
     "comfy_download": "download a model file",
 }
@@ -148,6 +155,7 @@ class Service:
             "hf_token": d.get("hf_token"), "civitai_token": d.get("civitai_token"),
             "_config_dir": str(self.settings.home), "_config_path": str(self.settings.path),
             "_workspace": self.workspace, "_approve": self.ask, "_paused": lambda: self.paused,
+            "_worker_call": self.run_worker_action,
             "_freecad_access": lambda: {"apps": self.settings.data["programs"],
                                         "app_scripts": self.settings.data.get("script_programs") or []},
         }
@@ -215,7 +223,12 @@ class Service:
         return "the person said no in the Studiohand window; ask them before trying another way"
 
     # ---- commands ----
-    def run(self, cmd, channel="local", agent=None):
+    def run_worker_action(self, cmd, job, guard, expected_root):
+        if self.cfg["managed_root"] != expected_root:
+            return {"status": "error", "error": "workspace changed; stop worker"}
+        return self.run(cmd, channel="local-worker", agent="worker:" + job, guard=guard)
+
+    def run(self, cmd, channel="local", agent=None, guard=None):
         cid = str(cmd.get("id") or "")
         project = cmd.get("project") or "default"
         if not gw.targets_me(self.cfg, cmd):
@@ -224,7 +237,8 @@ class Service:
         if self.paused:
             return {"id": cid, "status": "error", "type": cmd.get("type"), "paused": True,
                     "error": "the person paused agents in the Studiohand window; wait until they resume"}
-        resp, tier = gw.handle(self.cfg, cmd, cid)
+        resp, tier = (gw.handle(self.cfg, cmd, cid, guard=guard) if guard else
+                      gw.handle(self.cfg, cmd, cid))
         for a, b in (("_screenshot_b64", "screenshot_b64"), ("_screenshots_b64", "screenshots_b64")):
             if a in resp:
                 resp[b] = resp.pop(a)
@@ -287,7 +301,17 @@ class Service:
         threading.Thread(target=self._probe_loop, daemon=True).start()
         self.start_broker()
         if self.settings.data["worker"]:
-            threading.Thread(target=self.start_program, args=("worker",), daemon=True).start()
+            threading.Thread(target=self._ensure_worker, daemon=True).start()
+
+    def _ensure_worker(self):
+        """Do not restart an already connected worker on service startup."""
+        cfg = {**self.cfg, "addon_port": self.worker_port}
+        if gw._addon_ping(cfg):
+            return
+        try:
+            self.start_program("worker")
+        except (ValueError, OSError) as exc:
+            print(f"[studiohand] worker startup: {exc}", file=sys.stderr)
 
     def stop(self):
         self._stop.set()
@@ -469,7 +493,20 @@ class Service:
             out.append({"id": "comfy", "name": "ComfyUI", "kind": "comfy", "state": "offline",
                         "detail": "Connects by itself when you open it", "actions": ["install"]})
         freecad = freecad_bridge.program(c["apps"])
+        kicad = kicad_adapter.program(c["apps"])
         for name, exe in c["apps"].items():
+            if name == kicad:
+                there = os.path.isfile(exe)
+                info = kicad_adapter.status(c["apps"], timeout=500) if there else {}
+                online = info.get("online", False)
+                detail = (str(info.get("board")) + " · Live PCB IPC connected" if online else
+                          info.get("detail", "Program file not found"))
+                on = there and gw._image_running(gw._app_image(exe))
+                out.append({"id": name, "name": "KiCad PCB Editor", "kind": "app", "bridge": "kicad",
+                            "state": "listening" if online else "offline", "detail": detail,
+                            "actions": ["start"] if there and not on else [],
+                            "scripts": name in c["app_scripts"], "features": self._feature_count(name)})
+                continue
             if name == freecad:
                 state, info = freecad_bridge.state(self.settings.home)
                 there = os.path.isfile(exe)
