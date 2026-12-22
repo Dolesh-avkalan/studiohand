@@ -708,7 +708,7 @@ def start_next(gw, cfg, home):
                 gw._job_write(str(path),job)
         control.event=provider_event
         record(gw,path,job,"running")
-        control.telemetry = worker_telemetry.Telemetry()
+        control.telemetry = worker_telemetry.Telemetry(lambda value, secret=api_key(home): redact(value, secret))
         ACTIVE[home] = path,job,control
         threading.Thread(target=run, daemon=True, args=(gw,run_cfg,home,path,job,opts,body,control,grants)).start()
     except (ValueError,OSError,RuntimeError,KeyError) as e:
