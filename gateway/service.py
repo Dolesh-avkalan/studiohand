@@ -26,6 +26,7 @@ for _p in (str(ROOT), str(ROOT / "client"), str(ROOT / "gateway")):
 import gateway as gw  # noqa: E402
 import features
 import freecad_bridge
+import worker_policy
 import kicad_adapter
 import probe  # noqa: E402
 import relay_crypto as rc  # noqa: E402
@@ -154,8 +155,9 @@ class Service:
             "jobs_dir": str(jobs_home(self.settings)), "job_python": self._job_python(exe),
             "hf_token": d.get("hf_token"), "civitai_token": d.get("civitai_token"),
             "_config_dir": str(self.settings.home), "_config_path": str(self.settings.path),
-            "_workspace": self.workspace, "_approve": self.ask, "_paused": lambda: self.paused,
-            "_worker_call": self.run_worker_action,
+            "_workspace": self.workspace, "_approve": self.ask, "_paused": lambda: self.paused or self._stop.is_set(),
+            "_worker_call": self.run_worker_action, "_worker_cad_call": self.run_worker_cad,
+            "_worker_latest": lambda: self.cfg,
             "_freecad_access": lambda: {"apps": self.settings.data["programs"],
                                         "app_scripts": self.settings.data.get("script_programs") or []},
         }
@@ -171,6 +173,14 @@ class Service:
     # ---- approvals ----
     def ask(self, ctype, tier, project, payload):
         """None = go on; text = the reason the agent gets."""
+        if ctype == "worker_submit" and payload.get("cad") is True:
+            import llm_worker
+            opts = llm_worker.settings(self.settings.home)
+            model = payload.get("model", opts.get("model"))
+            llm_worker.model_options(opts, model)
+            if worker_policy.allowed(self.settings.home, self.cfg["managed_root"], project, model,
+                                     payload.get("timeout",opts["timeout"]), payload.get("max_steps",8)):
+                return None
         if ctype == "app" and payload.get("action", "list") == "list":
             return None
         if ctype == "put" and int(payload.get("offset") or 0) > 0:
@@ -227,6 +237,26 @@ class Service:
         if self.cfg["managed_root"] != expected_root:
             return {"status": "error", "error": "workspace changed; stop worker"}
         return self.run(cmd, channel="local-worker", agent="worker:" + job, guard=guard)
+
+    def run_worker_cad(self, cmd, job, guard, expected_root):
+        # Only called by the trusted compiler, never from a remote command.
+        # Recheck the local grant for every attempt. If absent use normal approval.
+        if self.cfg["managed_root"] != expected_root:
+            return {"status":"error","error":"workspace changed; stop worker"}
+        import llm_worker
+        with llm_worker.LOCK:
+            active = llm_worker.ACTIVE.get(self.settings.home.resolve())
+            rec = active[1] if active and active[1]["id"] == job else None
+            approved = (rec and rec.get("cad") and rec["project"] == cmd.get("project") and
+                        worker_policy.allowed(self.settings.home, expected_root, rec["project"], rec["model"], rec["limits"]["timeout"],rec["max_steps"]))
+        if not approved:
+            return self.run_worker_action(cmd,job,guard,expected_root)
+        # Exact compiler-generated action, not an arbitrary job; other program
+        # script opt-ins, allowed tiers, pause and file restrictions stay in force.
+        cfg = {**self.cfg, "_approve": None}
+        response, tier = gw.handle(cfg,cmd,cmd["id"],guard=guard)
+        self.workspace.log(rec["project"],{"ts":gw.utcnow(),"id":cmd["id"],"type":"worker_cad", "tier":tier,"status":response.get("status"),"error":response.get("error"),"channel":"local-worker","agent":"worker:"+job,"why":"owner-approved bounded CAD action"})
+        return response
 
     def run(self, cmd, channel="local", agent=None, guard=None):
         cid = str(cmd.get("id") or "")
@@ -297,6 +327,8 @@ class Service:
 
     # ---- connections ----
     def start(self):
+        import llm_worker
+        llm_worker.recover(gw.worker_helpers(), self.cfg)
         self.start_local()
         threading.Thread(target=self._probe_loop, daemon=True).start()
         self.start_broker()
@@ -578,6 +610,9 @@ class Service:
         if on:
             self.approvals.deny_all()
             self.approvals.forget()
+        else:
+            import llm_worker
+            llm_worker.recover(gw.worker_helpers(),self.cfg)
 
     def change(self, fn, *args):
         """Run a Settings method, then apply the result."""

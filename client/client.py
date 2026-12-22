@@ -1263,11 +1263,15 @@ def worker_payload(args):
             raise SystemExit("worker submit requires --prompt")
         p.update(prompt=inline(args.prompt), model=args.model, inputs=args.inputs, output=args.output,
                  context_length=args.context_length, max_tokens=args.max_tokens, timeout=args.job_timeout,
-                 format=args.format, reasoning_effort=args.reasoning_effort)
+                 format=args.format, reasoning_effort=args.reasoning_effort, cad=args.cad or None)
         if args.schema:
             p.update(schema=json.loads(inline(args.schema)), format="schema")
         if args.tools:
-            p.update(tools=json.loads(inline(args.tools)), max_steps=args.max_steps)
+            p.update(tools=json.loads(inline(args.tools)))
+        if args.accept:
+            p["acceptance"] = json.loads(inline(args.accept))
+        if args.tools or args.cad:
+            p.update(max_steps=args.max_steps)
     return {k: v for k, v in p.items() if v is not None}
 
 
@@ -1862,8 +1866,10 @@ def build_parser():
     p.add_argument("--job-timeout", type=int)
     p.add_argument("--format", choices=("text", "json"))
     p.add_argument("--schema")
-    p.add_argument("--reasoning-effort", choices=("none", "minimal", "low", "medium", "high", "xhigh"))
+    p.add_argument("--reasoning-effort", choices=("none", "minimal", "low", "medium", "high", "xhigh", "max"))
     p.add_argument("--tools", help="JSON grants or @FILE")
+    p.add_argument("--cad", action="store_true", help="bounded unattended CAD modeling with native file acceptance")
+    p.add_argument("--accept", help="senior-specified CAD acceptance checks JSON or @FILE")
     p.add_argument("--max-steps", type=int)
     p.add_argument("--action-id", help="exact pending action ID to approve or reject")
     p.add_argument("--offset", type=int)

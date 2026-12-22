@@ -28,9 +28,12 @@ class Provider(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.server.body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.requests.append(self.server.body)
         self.server.auth = self.headers.get("Authorization")
         self.server.received.set()
         self.server.release.wait(5)
+        if self.server.reject_json and "response_format" in self.server.body:
+            self.send_response(400); self.end_headers(); self.wfile.write(b'{"error":{"message":"response_format not supported, authorization: Bearer secret-key"}}'); return
         text = self.server.responses.pop(0) if self.server.responses else self.server.text
         self.reply({"choices": [{"message": {"content": text}, "finish_reason": "stop"}]})
 
@@ -55,6 +58,7 @@ class Workers(unittest.TestCase):
                         _config_dir=str(self.home))
         s = self.server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
         s.responses = []
+        s.requests = []; s.reject_json = False
         s.code, s.text = 200, '{"ok":true}'
         s.received, s.release = threading.Event(), threading.Event()
         s.release.set()
@@ -85,6 +89,73 @@ class Workers(unittest.TestCase):
                 return r
             time.sleep(.01)
         self.fail("worker did not finish")
+
+    def test_model_fallback_and_redaction(self):
+        self.server.reject_json = True
+        result = self.finish(self.call("submit", prompt="JSON", format="json")["id"])
+        self.assertEqual(result["state"],"done", result)
+        self.assertIn("response_format",self.server.requests[0])
+        self.assertNotIn("response_format",self.server.requests[-1])
+        count=len(self.server.requests)
+        self.assertEqual(self.finish(self.call("submit",prompt="JSON",format="json")["id"])["state"],"done")
+        self.assertEqual(len(self.server.requests),count+1)
+        cfg=self.home/"worker.json"; cfg.write_text(json.dumps({**json.loads(cfg.read_text()),"structured_fallback":"strict"}))
+        result=self.finish(self.call("submit",prompt="JSON",format="json")["id"])
+        self.assertEqual(result["state"],"failed")
+        self.assertIn("response_format not supported",result["error"])
+        self.assertNotIn("secret-key",result["error"])
+
+    def test_fifo_queue(self):
+        self.server.release.clear()
+        a=self.call("submit",prompt="first")
+        self.assertTrue(self.server.received.wait(2))
+        b=self.call("submit",prompt="second",model="second_model")
+        self.assertEqual(b["state"],"queued")
+        self.server.release.set()
+        self.assertEqual(self.finish(a["id"])["state"],"done")
+        self.assertEqual(self.finish(b["id"])["state"],"done")
+        self.assertEqual([q["model"] for q in self.server.requests],["local","second_model"])
+
+    def test_queued_recovery(self):
+        # Simulate crash after enqueue but before thread starts.
+        with patch.object(llm_worker,"start_next"):
+            a=self.call("submit",prompt="recover me")
+        llm_worker.QUEUE.pop(self.home,None)
+        result=self.finish(a["id"])
+        self.assertEqual(result["state"],"done",result)
+        self.assertTrue(result["recovered"])
+        self.assertNotIn("_checkpoint",result)
+
+    def test_owner_policy_and_scope(self):
+        import worker_policy
+        path=self.home/"worker-policy.json"
+        entry={"capability":"bounded_cad","models":["local"],"expires_unix":time.time()+60,"max_timeout":300,"max_steps":4}
+        path.write_text(json.dumps({"workspace":str(self.workspace),"projects":{"demo":entry}}))
+        path.chmod(0o600)
+        args=(self.home,self.workspace,"demo","local",300,4)
+        self.assertTrue(worker_policy.allowed(*args))
+        self.assertFalse(worker_policy.allowed(self.home,self.workspace,"other","local",300,4))
+        self.assertFalse(worker_policy.allowed(self.home,self.workspace,"demo","local",301,4))
+        self.assertFalse(worker_policy.allowed(self.home,self.workspace,"demo","different",300,4))
+        entry["expires_unix"]=time.time()-1
+        path.write_text(json.dumps({"workspace":str(self.workspace),"projects":{"demo":entry}}))
+        self.assertFalse(worker_policy.allowed(*args))
+
+    def test_approval_layer(self):
+        self.cfg["_approve"]=lambda *args:"nobody answered the approval request in the Studiohand window in time"
+        res,_=gw.handle(self.cfg,{"type":"worker_submit","project":"demo","payload":{"prompt":"test"}},"receipt")
+        self.assertEqual(res["failure_layer"],"studiohand_approval")
+        self.assertFalse((self.home/"worker-history").exists())
+
+    def test_final_publish_recovery(self):
+        with patch.object(llm_worker,"start_next"):
+            a=self.call("submit",prompt="recover final report")
+        path,job=llm_worker.QUEUE.pop(self.home)[0]
+        job["state"]="publishing"; job["_final"]={"text":"completed report","finish_reason":"stop"}
+        gw._job_write(str(path),job)
+        res=self.finish(a["id"])
+        self.assertEqual(res["state"],"done"); self.assertEqual(res["text"],"completed report")
+        self.assertEqual((self.workspace/"demo"/a["output"][2:]).read_text(),"completed report")
 
     def test_mcp(self):
         for verb in ("submit", "cancel", "list", "status", "result", "history", "tools", "transcript", "approve", "reject"):
@@ -119,7 +190,9 @@ class Workers(unittest.TestCase):
         self.server.release.clear()
         job = self.call("submit", prompt="wait")
         self.assertTrue(self.server.received.wait(2))
-        self.call("submit", prompt="second", error=True)
+        second = self.call("submit", prompt="second")
+        self.assertEqual(second["state"], "queued")
+        self.call("cancel", id=second["id"])
         self.call("cancel", id=job["id"], project="other", error=True)
         self.call("cancel", id=job["id"])
         self.server.release.set()
@@ -166,7 +239,7 @@ class Workers(unittest.TestCase):
         result = self.finish(job["id"])
         more = self.call("result", id=job["id"], offset=result["next_offset"])
         self.assertEqual(result["text"] + more["text"], self.server.text)
-        self.assertEqual([e["state"] for e in result["log"]], ["running", "done"])
+        self.assertEqual([e["state"] for e in result["log"]], ["queued", "running", "publishing", "done"])
 
     def test_local_only_and_restart(self):
         for url in ("https://example.com", "http://key@localhost", "file:///tmp"):
@@ -252,8 +325,10 @@ class Workers(unittest.TestCase):
         with patch.dict(self.cfg, {"_worker_call": lambda *_: self.fail("must not dispatch") }):
             job = self.call("submit", prompt="write and run", tools=[grant])
             pending = self.state(job["id"], "waiting_review")["pending"]
-            self.call("reject", id=job["id"], action_id=pending["id"])
+            self.call("reject", id=job["id"], action_id=pending["id"], why="Fix missing axle bore")
+
             self.assertEqual(self.finish(job["id"])["text"], "action rejected")
+            self.assertIn("Fix missing axle bore",self.server.body["messages"][-1]["content"])
             self.response_sequence({"tool": "script", "arguments": {"code": "print(2)"}})
             job = self.call("submit", prompt="write and run", tools=[grant])
             pending = self.state(job["id"], "waiting_review")["pending"]

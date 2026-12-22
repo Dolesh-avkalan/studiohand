@@ -39,7 +39,7 @@ def smoke(model, endpoint=None, home=None, ffmpeg=None):
         job = call("submit", model=model, prompt="Reply with exactly STUDIOHAND_OK and nothing else.",
                    max_tokens=min(128, available["limits"]["max_tokens"]))
         deadline = time.monotonic() + job["limits"]["timeout"] + 5
-        while call("status", id=job["id"])["state"] == "running":
+        while call("status", id=job["id"])["state"] in ("queued", "running", "publishing"):
             if time.monotonic() > deadline:
                 call("cancel", id=job["id"])
                 raise RuntimeError("smoke deadline exceeded")
@@ -69,7 +69,7 @@ def smoke(model, endpoint=None, home=None, ffmpeg=None):
             reviewed = set()
             while True:
                 status = call("status", id=job["id"])
-                if status["state"] not in ("running", "executing", "waiting_review"):
+                if status["state"] not in ("queued", "running", "executing", "waiting_review", "publishing"):
                     break
                 if status["state"] == "waiting_review":
                     pending = status["pending"]

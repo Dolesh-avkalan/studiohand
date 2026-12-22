@@ -298,6 +298,8 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 - `tools | transcript ID`: discover gateway command types or read the paginated action log
 - `--reasoning-effort LEVEL`: model-supported reasoning mode; none for fast tool tasks on Gemma
 - `--tools @FILE`: job-specific JSON grants for iterative software commands
+- `--cad`: bounded unattended FreeCADCmd design, validation and native file delivery
+- `--accept @FILE`: independent senior geometry criteria (parts, checks and probes)
 - `--max-steps N`: maximum delegated tool actions (1-24, default 8)
 - `approve ID --action-id ACTION | reject ID --action-id ACTION`: decide the exact pending command
 - `--why TEXT`: intent for the Studiohand window

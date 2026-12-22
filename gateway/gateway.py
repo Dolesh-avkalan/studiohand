@@ -936,7 +936,13 @@ def _job_write(path, rec):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(rec, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            break
+        except PermissionError:
+            if attempt == 19: raise
+            time.sleep(.05)
 
 
 def _job_supervise(live, rec, path, timeout, tmpdir):
@@ -1856,14 +1862,19 @@ WORKER_READ = {"worker_list", "worker_history", "worker_status", "worker_result"
 NO_LOCK = {*WORKER_READ, "worker_cancel", "worker_approve", "worker_reject", "job_status", "blenders", "project_read", "project_list"}
 
 
+def worker_helpers():
+    return SimpleNamespace(managed_dir=managed_dir, resolve_file=resolve_file, utcnow=utcnow,
+                           _job_write=_job_write, handle=handle, tiers=TIERS, kill_owned_job=_job_kill)
+
+
 def handle(cfg, cmd, cmd_id, guard=None):
     """Run one command: (response dict, tier). Never raises for command-level errors.
     cfg["_approve"](type, tier, project, payload) -> None to go on, or the reason for no."""
     ctype, payload = cmd.get("type", ""), cmd.get("payload") or {}
     tier = TIERS.get(ctype)
 
-    def no(msg):
-        return {"id": cmd_id, "ts": utcnow(), "type": ctype, "tier": tier, "status": "error",
+    def no(msg, layer="gateway"):
+        return {"failure_layer": layer,"id": cmd_id, "ts": utcnow(), "type": ctype, "tier": tier, "status": "error",
                 "pc": cfg.get("gateway_name", "main"), "error": msg}, tier
     if not isinstance(payload, dict):
         return no("payload must be an object")
@@ -1881,7 +1892,7 @@ def handle(cfg, cmd, cmd_id, guard=None):
             except ValueError as e:
                 why_not = str(e)
             if why_not:
-                return no(why_not)
+                return no(why_not, "studiohand_approval" if "approval request" in why_not or "person said no" in why_not else "gateway")
     if ctype in NO_LOCK:
         if guard and not guard():
             return no("worker cancelled, timed out or paused")
@@ -2054,11 +2065,9 @@ def _handle(cfg, cmd, cmd_id):
         if here not in sys.path:
             sys.path.insert(0, here)
         import llm_worker
-        helpers = types.SimpleNamespace(managed_dir=managed_dir, resolve_file=resolve_file,
-                                        utcnow=utcnow, _job_write=_job_write,
-                                        handle=handle, tiers=TIERS)
+        helpers = worker_helpers()
         try:
-            res = llm_worker.dispatch(helpers, cfg, ctype, proj, payload)
+            res = llm_worker.dispatch(helpers, cfg, ctype, proj, payload, request_id=cmd_id)
         except (OSError, ValueError, RuntimeError) as e:
             return {**base, "status": "error", "error": str(e)}, tier
         return {**base, "status": "ok", "result": res,
