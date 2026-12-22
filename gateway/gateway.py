@@ -118,6 +118,9 @@ TIERS = {
     "blenders": "A",                  # the user's Blender and the headless workers
     "project_read": "A", "project_list": "A",
     "project_write": "B",             # the project's notes and recorded scripts
+    "kicad": "A",                     # native PCB IPC inspection
+    "kicad_edit": "B",                # live PCB edits with document guard
+    "kicad_file": "C",                # save, rule checks, production exports
     "freecad": "A",                   # live FreeCAD status, inspect, viewport
     "freecad_edit": "B",              # live document edits, view, undo, new
     "freecad_file": "C",              # open, save, export
@@ -1967,6 +1970,18 @@ def _handle(cfg, cmd, cmd_id):
             return {**base, "status": "error", "error": str(e)}, tier
         return {**base, "status": "ok", "result": res,
                 "elapsed_ms": int((time.time() - started) * 1000)}, tier
+    if ctype in ("kicad", "kicad_edit", "kicad_file"):
+        try:
+            import kicad_adapter
+            res = kicad_adapter.run(cfg, SimpleNamespace(**globals()), ctype, payload)
+            shot = res.pop("_screenshot_b64", None)
+        except (ValueError, OSError, KeyError, TypeError) as e:
+            return {**base, "status": "error", "error": str(e)}, tier
+        out = {**base, "status": "ok", "result": res,
+               "elapsed_ms": int((time.time() - started) * 1000)}
+        if shot:
+            out["_screenshot_b64"] = shot
+        return out, tier
     if ctype in ("freecad", "freecad_edit", "freecad_file"):
         try:
             import freecad_bridge

@@ -1,7 +1,7 @@
 # Working through Studiohand
 
 You are an AI agent with access to the programs on a person's PC: any program with a command line that
-they added, and Blender (on screen and in the background), FreeCAD and ComfyUI in depth. Everything goes through
+they added, and Blender (on screen and in the background), FreeCAD, KiCad and ComfyUI in depth. Everything goes through
 one command line; the person can watch and pause it in the Studiohand window.
 
 ## Start
@@ -56,6 +56,18 @@ Optional import/export handlers require Allow scripts; macro/script files are no
 to switch documents without closing them. Save versions; don't close or overwrite the person's work.
 The `--document` guard uses the internal name from status. Inspect, validate, and take a shot after edits.
 See [docs/freecad.md](docs/freecad.md) for setup and formats.
+
+## Live KiCad
+
+Start with `kicad status` and `kicad inspect`; use the returned board_id for each change or live snapshot.
+KiCad 10 supports live PCB Editor IPC, not live schematic editing. Use `kicad outline`, `move`, `route`, `via`,
+`select`, `refill`, or full `kicad exec --code @pcb.py --board-id ID --why "..." ` with the owner's Allow scripts.
+PCB coordinates and widths are millimetres in typed commands (official KiPy wrappers use nanometres).
+Inspect pads and nets before routing; never invent electrical connectivity. Use `kicad drc` and inspect
+the report instead of treating a successful command as a clean design. `kicad shot` creates a render of a live
+snapshot, not a desktop capture. Use `kicad save` for a native version, and `kicad export step/glb/stl` for
+mechanical/visual exchange. Gerbers need explicit layer lists; drill output is separate. For schematic
+files and ERC/BOM/netlist use versioned saved .kicad_sch files and the KiCad CLI. See [docs/kicad.md](docs/kicad.md).
 
 ## Scripts in Blender
 
@@ -128,6 +140,13 @@ Write `studiohand` below as the command you were given (the installed `studiohan
 - exchange geometry -> `freecad formats`, `freecad import PATH.step`, `freecad export @/final/model.stl --all` (or `--objects Body`)
 - manage native documents -> `freecad new NAME`, `freecad open PATH.FCStd`, `freecad activate NAME`, `freecad save @/final/model.FCStd`
 - select, recompute and frame the view -> `freecad select NAME,NAME`, `freecad recompute`, `freecad view --view iso --fit`, `freecad undo`, `freecad redo`
+
+**KiCad (live PCB editor and manufacturing files)**
+
+- live PCB editor -> `kicad status`, `kicad inspect`, `kicad shot --board-id ID` (rendered snapshot)
+- edit the live PCB -> `kicad outline --start 100 100 --end 140 130 --board-id ID --why "outline"`, `kicad move R1 --at 110 115 --board-id ID --why "place"`, `kicad route --net GND --points "110,115;120,115" --board-id ID --why "trace"`, `kicad via --net GND --at 120 115 --board-id ID --why "via"`
+- full live PCB scripting -> `kicad exec --code @pcb.py --board-id ID --why "edit"` (Allow scripts)
+- version/check/export -> `kicad new @/final/Board.kicad_pcb --why "create"`, `kicad save @/final/Board_v2.kicad_pcb --board-id ID --why "snapshot"`, `kicad drc --live --board-id ID --output @/final/drc.json --why "check"`, `kicad export step --live --board-id ID --output @/final/Board.step --why "CAD exchange"`
 
 **Project, session, setup**
 

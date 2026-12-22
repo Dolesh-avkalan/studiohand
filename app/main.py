@@ -231,4 +231,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 4 and sys.argv[1] == "--kicad-script-worker":
+        import kicad_adapter
+        kicad_adapter.script_worker(sys.argv[2], sys.argv[3])
+    else:
+        main()
