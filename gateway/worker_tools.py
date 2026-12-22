@@ -83,6 +83,8 @@ def validate(grants, tiers):
                     or ("enum" in spec and (not isinstance(spec["enum"], list) or not spec["enum"]))
                     or (mode == "auto" and "enum" not in spec and not (command == "exec" and key == "code"))):
                 raise ValueError(f"invalid parameter {key}: auto requires a finite enum")
+        if mode == "auto" and command == "exec" and "code" not in params and "code" not in payload:
+            raise ValueError("automatic Blender execution requires an explicit code grant")
         # The senior can grant a preconfigured approved job or ordinary program
         # invocation. Explicit job-scoped Blender exec grants can be automatic;
         # the normal gateway code checker, tier and owner settings still apply.
