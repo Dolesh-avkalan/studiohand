@@ -535,11 +535,14 @@ def agent_run(gw, cfg, home, path, job, opts, body, control, grants):
         if len(job["transcript"]) >= job["max_steps"]:
             raise ValueError("worker reached the action limit before finishing")
         action_id = uuid.uuid4().hex
+        public_summary = redact(payload.pop("_public_summary", ""), api_key(home))
         payload = {**payload, "why": f"Local worker {job['id']}: {grant['description']}"}
         if cfg.get("_blender") and cfg["_blender"] != "main":
             payload["_blender"] = cfg["_blender"]
         action = {"id": action_id, "tool": grant["name"], "command": grant["command"],
                   "payload": payload, "time": gw.utcnow(), "mode": grant["mode"]}
+        if public_summary:
+            action["summary"] = public_summary
         with LOCK:
             control.check(cfg)
             job["transcript"].append(action)
@@ -782,6 +785,7 @@ def worker_live(home):
     latest = actions[-1] if actions else {}
     return {**{k: job.get(k) for k in ("id", "project", "model", "state", "pending")},
             "actions": len(actions), "latest_tool": latest.get("tool"),
+            "latest_summary": next((a["summary"] for a in reversed(actions) if a.get("summary")), None),
             "latest_vision_attached": latest.get("vision_attached"),
             "queued": len(QUEUE.get(home, [])),
             "telemetry": control.telemetry.snapshot() if control.telemetry else {}}
