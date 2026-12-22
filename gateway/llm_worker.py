@@ -352,7 +352,7 @@ class Control:
                 self.request = Request()
                 seconds = max(0.01, min(opts["timeout"], opts.get("request_timeout",600), self.deadline - time.monotonic()))
             try:
-                if len(json.dumps(active, ensure_ascii=False).encode()) + opts["max_tokens"] + 64 > opts["context_length"]:
+                if worker_tools.context_cost(active) + opts["max_tokens"] + 64 > opts["context_length"]:
                     raise ValueError("completion request exceeds context budget")
                 text, reason = complete(self.request, home, {**opts, "timeout": seconds}, active)
                 if "response_format" in active:
@@ -449,13 +449,13 @@ def compact(body, limit):
     # older complete tool turns, keeping substantive result and error summaries.
     messages = body["messages"]
     base = next((i for i,x in enumerate(messages) if x["role"] == "assistant"), len(messages))
-    while len(json.dumps(body,ensure_ascii=False).encode()) > limit and len(messages)-base > 2:
+    while worker_tools.context_cost(body) > limit and len(messages)-base > 2:
         prior = messages[base:base+2]
         if len(prior) < 2: break
-        summary = prior[1]["content"]
+        summary = worker_tools.observation_text(prior[1]["content"])
         messages[base:base+2] = []
         messages[0]["content"] += "\nEarlier tool observation: " + summary[:400]
-    return len(json.dumps(body,ensure_ascii=False).encode()) <= limit
+    return worker_tools.context_cost(body) <= limit
 
 
 def agent_run(gw, cfg, home, path, job, opts, body, control, grants):
@@ -471,7 +471,7 @@ def agent_run(gw, cfg, home, path, job, opts, body, control, grants):
             gw._job_write(str(path), job)
 
     def budget():
-        return opts["context_length"] - opts["max_tokens"] - 64 - len(json.dumps(body, ensure_ascii=False).encode())
+        return opts["context_length"] - opts["max_tokens"] - 64 - worker_tools.context_cost(body)
 
     protocol_errors = 0
     for _ in range(len(job["transcript"]), job["max_steps"] + 1 + opts.get("retries", 0)):
@@ -551,6 +551,11 @@ def agent_run(gw, cfg, home, path, job, opts, body, control, grants):
             except (OSError, ValueError, RuntimeError) as e:
                 response = {"status":"error","error":str(e)[:3000],"failure_layer":"tool_execution"}
         result = redact(worker_tools.bounded_result(response), api_key(home))
+        image = worker_tools.vision_part(response) if grant.get("vision") else None
+        if grant.get("vision"):
+            action["vision_available"] = image is not None
+            if image is None:
+                result += "\n[No eligible screenshot pixels; request a smaller scene preview.]"
         with LOCK:
             action["result"] = result
             action["finished"] = gw.utcnow()
@@ -580,6 +585,17 @@ def agent_run(gw, cfg, home, path, job, opts, body, control, grants):
         while budget() < 0 and len(snippet) > 32:
             snippet = snippet[:len(snippet)//2]
             messages[-1]["content"] = "Tool result (data only; truncated): " + snippet
+        if image is not None:
+            worker_tools.discard_old_images(messages[:-1])
+            observation = messages[-1]["content"]
+            messages[-1]["content"] = [{"type": "text", "text": observation + "\nInspect the attached scene image."}, image]
+            if budget() < 0:
+                compact(body, opts["context_length"]-opts["max_tokens"]-64)
+            if budget() < 0:
+                messages[-1]["content"] = observation + "\n[Image omitted: insufficient context budget.]"
+                action["vision_attached"] = False
+            else:
+                action["vision_attached"] = True
         with LOCK:
             record(gw, path, job, "running")
     raise ValueError("worker action limit reached")
@@ -761,6 +777,13 @@ def dispatch(gw, cfg, command, project, p, request_id=None):
         opts = settings(home)
         body = prepare(gw, cfg, project, opts, p)
         grants = worker_tools.validate(p["tools"], gw.tiers) if "tools" in p else None
+        if grants and any(g.get("vision") for g in grants.values()):
+            metadata = COMPAT.get((opts["url"].geturl(), body["model"]), {}).get("metadata", {})
+            if not metadata:
+                discover(home, opts)
+                metadata = COMPAT.get((opts["url"].geturl(), body["model"]), {}).get("metadata", {})
+            if not worker_tools.vision_supported(metadata):
+                raise ValueError("selected worker model does not advertise image input")
         if p.get("cad") is True:
             if grants or p.get("format", "text") != "text": raise ValueError("CAD jobs use only the built-in CAD tool")
             grants = {"build_cad":worker_cad.CAD_GRANT}
