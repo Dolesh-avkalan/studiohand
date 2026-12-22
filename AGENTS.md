@@ -1,7 +1,7 @@
 # Working through Studiohand
 
 You are an AI agent with access to the programs on a person's PC: any program with a command line that
-they added, and Blender (on screen and in the background) and ComfyUI in depth. Everything goes through
+they added, and Blender (on screen and in the background), FreeCAD and ComfyUI in depth. Everything goes through
 one command line; the person can watch and pause it in the Studiohand window.
 
 ## Start
@@ -43,6 +43,15 @@ the Studiohand command outside your sandbox, then run it again.
 
 `studiohand session end --project SLUG --summary "..." --next "..."`. The next agent starts from this note.
 Note lasting decisions with `project note --name SLUG --kind decision --text "..."`.
+
+## Live FreeCAD
+
+For CAD, start with `studiohand freecad status`, then `freecad inspect` and `freecad shot`. These work in the
+person's open FreeCAD GUI. Use `freecad new NAME` to start a new document, then `freecad exec --code @model.py --why "..." --document NAME`
+with `App`, `Gui`, `Part`, `Sketcher` and `doc` available. FreeCAD scripts require the person's **Allow scripts** permission
+and are full Python, not Blender's script filter. Use dedicated file commands and save versions; don't close or overwrite
+the person's work. The `--document` guard uses the internal name reported by status. Inspect and take a viewport shot
+after each change. See [docs/freecad.md](docs/freecad.md) for setup.
 
 ## Scripts in Blender
 
@@ -108,6 +117,12 @@ Write `studiohand` below as the command you were given (the installed `studiohan
 - read / change the graph open in the user's ComfyUI -> `comfy canvas get`, `comfy canvas edit @ops.json` (one undo step), `comfy canvas shot`, `comfy run canvas --wait`
 - what is installed, what is running -> `comfy status`, `comfy models`, `comfy nodes --search WORD`, `comfy nodes NAME`; `comfy free` gives Blender the VRAM back
 - a model is missing -> `comfy find "krea lora"`, `comfy find OWNER/REPO`, `comfy download LINK --folder loras --wait` (say what and how big; ask above 10 GB)
+
+**FreeCAD (live CAD document)**
+
+- work in the live FreeCAD GUI -> `freecad status`, `freecad inspect`, `freecad shot`, `freecad exec --code @model.py --why "edit"`
+- create / open / save / export a document -> `freecad new NAME`, `freecad open PATH.FCStd`, `freecad save @/final/model.FCStd`, `freecad export @/final/model.step --objects Body`
+- change the view or undo -> `freecad view --view iso --fit`, `freecad undo`
 
 **Project, session, setup**
 

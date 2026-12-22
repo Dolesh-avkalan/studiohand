@@ -14,17 +14,20 @@ protects you and where that ends.
 | Who may use the MCP link | off until you switch it on. Each app signs in with a one-time code from your window (OAuth with PKCE). Its access lasts an hour and is renewed; a copied old token removes the app. The page shows the address that really gets the sign-in, not the name an app gives itself |
 | Web pages on your PC | the local address accepts no browser requests (any `Origin` is refused) and no foreign host names |
 | What needs you | by default the agent decides when to ask you, in its chat. In Settings you can make the window ask before level B (scene) and C (files, programs); then nothing of that level runs without your click |
-| Which files | only the project folder and folders you opened. Links are followed first, then checked. A folder set to Off wins over an open parent |
+| Which files | only the project folder and folders or drives you opened. Transfers accept any ordinary file type and have no default total-size cap. Links are followed first, then checked. A folder set to Off wins over an open parent |
 | Studiohand itself | its settings, keys, approvals and program files can't be read or changed by any command, even inside an open folder |
 | Background scripts | only you can put them on the PC, listed with their SHA-256. With asking on, you see the whole text once per version |
 | Scripts in Blender | the code is parsed and refused if it uses files, processes, the network, other modules or Python's inner parts |
 | Programs | only those in your list. Paths given as arguments must be inside open folders. Scripts the agent wrote run only in programs where you pressed **Allow scripts**; command shells and interpreters can be added only with that yes |
+| FreeCAD live bridge | loopback-only endpoint, authenticated with a per-session key stored privately beside Studiohand settings. Document scripts require FreeCAD's Allow scripts permission. The owner can pause future commands. Scripts run as full Python in the GUI, so they are not confined to open folders |
 | Omniverse (experimental) | opt-in native Kit extension, authenticated loopback only; fixed commands and tier B approval settings for preview and isolated managed-layer edits and bounded simulation controls; private physics stage refuses existing simulation ownership; tier C exclusive-create USDA export to permitted paths; no arbitrary code |
 | ComfyUI | only on this PC; nodes that cost money and file paths outside the project are refused |
 | An AI app's connected tool (MCP) | it runs outside that app's sandbox, so each call is a child program that can open files in one temporary folder only and start no other programs. It connects only to the addresses in Studiohand's own settings; the agent can't give it another one |
 | Your work | unsaved changes are kept before anything closes a file; each change is one undo step; deleting moves to a trash folder |
 
 Requests show what will run, not only what the agent says about it.
+
+Use **Drives and folders** in the Studiohand window to give a trusted agent read or edit access to an entire drive instead of adding each folder separately. An opened drive may contain private files, scripts, and other programs; use project folders for agents you do not fully trust. Transferred scripts and other executable formats are not checked for safety, and programs may execute them if asked to open them.
 
 ## What is not
 
