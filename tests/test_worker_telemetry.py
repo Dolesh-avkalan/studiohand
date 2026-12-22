@@ -55,6 +55,22 @@ class TelemetryTests(unittest.TestCase):
         self.t.delta('{"tool":"exec","arguments":{"summary":"not public"}}')
         self.assertEqual(self.t.snapshot()["public_summary"], "")
 
+    def test_local_trace(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "worker.trace.txt"
+            trace = wt.Telemetry(trace_path=path)
+            try:
+                trace.begin(True)
+                trace.delta(reasoning="local reasoning fixture")
+                self.assertIn("local reasoning fixture", path.read_text("utf-8"))
+                trace.delta(content="public response fixture")
+                self.assertIn("public response fixture", path.read_text("utf-8"))
+                self.assertNotIn("local reasoning fixture", json.dumps(trace.snapshot()))
+                trace.end()
+                self.assertIn("REQUEST COMPLETE", path.read_text("utf-8"))
+            finally:
+                trace.close()
+
     def test_non_stream(self):
         self.t.begin(True)
         self.t.non_stream()
