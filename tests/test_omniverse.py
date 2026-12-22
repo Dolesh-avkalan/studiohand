@@ -134,6 +134,27 @@ class Validation(unittest.TestCase):
                 api.dispatch("preview", {**p, "stage_id": "wrong"})
             cube.Define.assert_called_once()
 
+    def test_bridge_ports_are_distinct(self):
+        import freecad_bridge
+        spec = importlib.util.spec_from_file_location(
+            "freecad_port_test", ROOT / "freecad_addon/studiohand_freecad.py")
+        freecad = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(freecad)
+        self.assertEqual(freecad_bridge.PORT, freecad.PORT)
+        self.assertEqual(adapter.PORT, bridge.PORT)
+        self.assertNotEqual(freecad_bridge.PORT, adapter.PORT)
+
+    def test_usd_export_without_file_size_limit(self):
+        with tempfile.TemporaryDirectory() as root:
+            cfg = {**gateway.DEFAULTS, "managed_root": root, "project_root": root,
+                   "allow_tiers": ["A", "B", "C"], "max_file_mb": None}
+            with patch.object(adapter, "run", return_value={"usda": "#usda 1.0\n"}):
+                result, tier = gateway.handle(cfg, {"type": "omniverse_file",
+                    "project": "demo", "payload": {"action": "export", "dest": "@/final/test.usda"}}, "test")
+            self.assertEqual(tier, "C")
+            self.assertEqual(result["status"], "ok", result)
+            self.assertEqual(Path(result["result"]["path"]).read_text(), "#usda 1.0\n")
+
     def test_gateway_tier(self):
         cfg = {**gateway.DEFAULTS, "allow_tiers": ["A"]}
         result, tier = gateway.handle(cfg, {"type": "omniverse_edit", "payload": {"action": "preview"}}, "test")

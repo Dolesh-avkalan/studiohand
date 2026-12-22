@@ -24,6 +24,12 @@ studiohand-cli doctor
 
 names what is missing and how to fix it. The command's full path is in the text you copied.
 
+## FreeCAD (live)
+
+Add `FreeCAD.exe` in **Programs** (usually inside the installation's `bin` folder), press **Install bridge**, and
+run the displayed command in FreeCAD's Python console. No headless process is needed. See [the FreeCAD guide](freecad.md)
+for scripts, viewport shots and saving/exporting CAD models.
+
 ## Other programs
 
 **Add program** takes any `.exe`, `.bat` or `.cmd`. If it has a command line, the agent can run it. **Allow scripts** also lets the agent

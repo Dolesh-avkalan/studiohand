@@ -49,8 +49,8 @@ DEFAULTS = {
     "denied_roots": [],            # folders set to Off: they win over everything else
     "auto_snapshot": True,         # copy an unsaved .blend before the first agent change
     "auto_snapshot_keep": 8,       # newest safety copies kept per project (0 = all)
-    "max_file_mb": 200,
-    "file_exts": None,             # put/get file types (None = DEFAULT_FILE_EXTS)
+    "max_file_mb": None,           # optional total transfer limit; None = no artificial size cap
+    "file_exts": None,             # put/get file types (None = any file type)
     "gateway_name": "main",        # this PC's name; agents target it with --pc NAME
     "primary": True,               # also run commands that name no PC
     "blender_exe": None,
@@ -118,6 +118,9 @@ TIERS = {
     "blenders": "A",                  # the user's Blender and the headless workers
     "project_read": "A", "project_list": "A",
     "project_write": "B",             # the project's notes and recorded scripts
+    "freecad": "A",                   # live FreeCAD status, inspect, viewport
+    "freecad_edit": "B",              # live document edits, view, undo, new
+    "freecad_file": "C",              # open, save, export
     "omniverse": "A",                 # read the live USD stage
     "omniverse_edit": "B",            # edit isolated USD session-layer previews and twins
     "omniverse_file": "C",            # export a managed USD layer
@@ -131,18 +134,6 @@ TIERS = {
 MANAGED_LAYOUT = ["blend", "renders", "edit", "ai", "reference", "audio", "final"]
 PATH_KEYS = ("path", "dest", "output", "against")
 
-DEFAULT_FILE_EXTS = {
-    # images
-    ".png", ".jpg", ".jpeg", ".exr", ".tif", ".tiff", ".tga", ".bmp", ".webp", ".hdr",
-    # audio
-    ".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".aif", ".aiff",
-    # video
-    ".mp4", ".mov", ".mkv", ".webm", ".avi",
-    # fonts
-    ".ttf", ".otf", ".woff", ".woff2",
-    # documents / data
-    ".txt", ".json", ".csv", ".md", ".srt", ".svg", ".pdf", ".usda",
-}
 # names: letters, digits, space and a few punctuation marks; no separators
 AUDIO_EXTS = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".aif", ".aiff",
               ".mp4", ".mov", ".mkv", ".webm", ".avi"}
@@ -1395,9 +1386,9 @@ def _job_venv_root(cfg):
 
 
 def _protected_paths(cfg):
-    """Never written or removed through put/save/render/rm, even inside a write
-    root: the job interpreter's environment, the jobs/ scripts and the file of
-    approved fingerprints (an agent must not be able to change what runs)."""
+    """Never transferred or changed through file commands, even inside an open
+    root: the job interpreter's environment, jobs/scripts, approved fingerprints
+    and Studiohand's own settings and program files."""
     out = [_job_approvals_path(cfg), str(_jobs_dir(cfg)), _workers_path(cfg),
            str(Path(sys.executable).parent if getattr(sys, "frozen", False)
                else Path(__file__).resolve().parent.parent)]    # Studiohand itself
@@ -1415,7 +1406,7 @@ def _check_not_protected(cfg, path):
     for pr in _protected_paths(cfg):
         if _inside(path, pr):
             raise ValueError(f"{path} is protected (job environment, approvals or jobs/): "
-                             "an agent can't change it")
+                             "an agent can't transfer or change it")
 
 
 def file_roots(cfg, write, blend_dir=None):
@@ -1475,11 +1466,21 @@ def resolve_file(cfg, raw, write, exts=None, blend_dir=None):
     if not os.path.isabs(raw):
         raise ValueError(f"path must be absolute or start with // : {raw!r}")
     name = os.path.basename(raw)
-    if not SAFE_FILE_NAME.match(name) or ".." in name:
+    if exts is None:
+        # Transfers are byte copies, not file interpreters. Accept ordinary OS
+        # filenames (including Unicode and extensionless assets), not device names
+        # or Windows alternate data streams.
+        if (not name or name in (".", "..") or name.startswith("..")
+                or any(ord(c) < 32 or c in '<>:"/\\|?*' for c in name)
+                or name.endswith((".", " "))
+                or re.fullmatch(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?",
+                                name, re.IGNORECASE)):
+            raise ValueError(f"unsafe file name: {name!r}")
+    elif not SAFE_FILE_NAME.match(name) or ".." in name:
         raise ValueError(f"unsafe file name: {name!r}")
     ext = os.path.splitext(name)[1].lower()
-    allowed = exts if exts is not None else set(cfg.get("file_exts") or DEFAULT_FILE_EXTS)
-    if ext not in allowed:
+    allowed = exts if exts is not None else cfg.get("file_exts")
+    if allowed is not None and ext not in allowed:
         raise ValueError(f"file type {ext or '(none)'} not allowed (allowed: {sorted(allowed)})")
     roots = file_roots(cfg, write, blend_dir)
     if not any(_inside(raw, r) for r in roots) and not blend_dir:
@@ -1488,7 +1489,7 @@ def resolve_file(cfg, raw, write, exts=None, blend_dir=None):
     if not any(_inside(raw, r) for r in roots):
         raise ValueError(f"path outside allowed roots: {raw} (allowed: {roots})")
     check_not_off(cfg, raw)
-    if write:
+    if write or exts is None:
         _check_not_protected(cfg, raw)
     return os.path.realpath(raw)
 
@@ -1706,7 +1707,7 @@ UPLOAD_ID = re.compile(r"^[a-f0-9]{8,32}$")
 
 def _max_file_bytes(cfg):
     mb = cfg.get("max_file_mb")
-    return int(200 if mb is None else mb) * 1024 * 1024
+    return None if mb is None else int(mb) * 1024 * 1024
 
 
 def cmd_put(cfg, payload):
@@ -1720,8 +1721,10 @@ def cmd_put(cfg, payload):
     total = int(payload.get("total", -1))
     offset = int(payload.get("offset", 0))
     limit = _max_file_bytes(cfg)
-    if total < 0 or total > limit:
-        raise ValueError(f"file size {total} outside 0..{limit} bytes (max_file_mb)")
+    if total < 0 or offset < 0:
+        raise ValueError("negative file size or offset")
+    if limit is not None and total > limit:
+        raise ValueError(f"file size {total} over {limit} bytes (max_file_mb)")
     data = base64.b64decode(payload.get("data_b64") or "")
     if len(data) > CHUNK_MAX:
         raise ValueError(f"chunk too large ({len(data)} > {CHUNK_MAX} bytes)")
@@ -1731,6 +1734,9 @@ def cmd_put(cfg, payload):
         raise ValueError(f"{path} exists (pass overwrite to replace it)")
     part = os.path.join(os.path.dirname(path), f".{os.path.basename(path)}.{upload}.part")
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.islink(part):
+        raise ValueError("upload temporary file must not be a symlink")
+    _check_not_protected(cfg, part)
     have = os.path.getsize(part) if os.path.exists(part) else 0
     if offset == 0 and have:
         os.remove(part)
@@ -1760,7 +1766,7 @@ def cmd_get(cfg, payload):
         raise ValueError(f"no such file: {path}")
     total = os.path.getsize(path)
     limit = _max_file_bytes(cfg)
-    if total > limit:
+    if limit is not None and total > limit:
         raise ValueError(f"file is {total} bytes, over max_file_mb")
     offset = max(0, int(payload.get("offset", 0)))
     length = max(1, min(int(payload.get("length") or 4 * 1024 * 1024), CHUNK_MAX))
@@ -1961,6 +1967,18 @@ def _handle(cfg, cmd, cmd_id):
             return {**base, "status": "error", "error": str(e)}, tier
         return {**base, "status": "ok", "result": res,
                 "elapsed_ms": int((time.time() - started) * 1000)}, tier
+    if ctype in ("freecad", "freecad_edit", "freecad_file"):
+        try:
+            import freecad_bridge
+            res = freecad_bridge.run(cfg, SimpleNamespace(**globals()), ctype, payload)
+            shot = res.pop("_screenshot_b64", None)
+        except (ValueError, OSError) as e:
+            return {**base, "status": "error", "error": str(e)}, tier
+        out = {**base, "status": "ok", "result": res,
+               "elapsed_ms": int((time.time() - started) * 1000)}
+        if shot:
+            out["_screenshot_b64"] = shot
+        return out, tier
     if ctype in ("omniverse", "omniverse_edit", "omniverse_file"):
         try:
             here = str(Path(__file__).resolve().parent)
@@ -1989,7 +2007,8 @@ def _handle(cfg, cmd, cmd_id):
                 # Exclusive create: even a concurrent writer cannot be overwritten.
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 data = usda.encode("utf-8")
-                if len(data) > _max_file_bytes(cfg):
+                limit = _max_file_bytes(cfg)
+                if limit is not None and len(data) > limit:
                     raise ValueError("USD layer exceeds file size limit")
                 with open(dest, "xb") as f:
                     f.write(data)

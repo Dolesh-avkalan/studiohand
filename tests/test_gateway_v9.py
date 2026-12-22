@@ -108,13 +108,53 @@ class Transfer(Base):
         self.assertEqual(out["status"], "error")
         self.assertIn("out-of-order", out["error"])
 
-    def test_paths_outside_roots_or_bad_types_rejected(self):
+    def test_paths_outside_roots_or_unsafe_names_rejected(self):
         for path in ("C:/Windows/evil.wav" if os.name == "nt" else "/etc/evil.wav",
-                     "//../../outside.wav", "//Audio/run.exe", "//Audio/script.py",
+                     "//../../outside.wav", "//Audio/NUL.txt", "//Audio/file:stream",
                      "//Audio/..hidden.wav", "relative/x.wav"):
             out = self.put(path, b"data")
             self.assertEqual(out["status"], "error", path)
         self.assertEqual(self.put(str(self.tmp / "local" / "x.png"), b"png")["status"], "ok")
+
+    def test_any_file_type_roundtrips(self):
+        for name in ("scene.blend", "asset.fbx", "cache.abc", "archive.zip",
+                     "graph.safetensors", "scene version २.blend", "README", "script.py"):
+            with self.subTest(name=name):
+                remote = "//Audio/" + name
+                self.assertEqual(self.put(remote, b"asset")["status"], "ok")
+                got, _ = self.run_cmd("get", {"path": remote})
+                self.assertEqual(got["status"], "ok")
+                self.assertEqual(base64.b64decode(got["result"]["data_b64"]), b"asset")
+
+    def test_explicit_extension_policy_is_still_respected(self):
+        self.cfg["file_exts"] = [".wav"]
+        self.assertEqual(self.put("//Audio/scene.blend", b"x")["status"], "error")
+        self.assertEqual(self.put("//Audio/clip.wav", b"x")["status"], "ok")
+
+    def test_default_size_cap_removed(self):
+        self.assertIsNone(gw._max_file_bytes(self.cfg))
+        target = self.blend_dir / "Audio" / "large.blend"
+        # Sparse file: exercise the size check without reading 201 MB.
+        with target.open("wb") as fh:
+            fh.truncate(201 * 1024 * 1024)
+        got, _ = self.run_cmd("get", {"path": str(target), "offset": 1, "length": 1})
+        self.assertEqual(got["status"], "ok")
+        self.assertEqual(got["result"]["length"], 1)
+        out, _ = self.run_cmd("put", {"path": "//Audio/large-upload.blend",
+                                     "total": 201 * 1024 * 1024, "offset": 0,
+                                     "upload": "abcdef99", "data_b64": "eA=="})
+        self.assertEqual(out["status"], "ok")
+        self.assertFalse(out["result"]["complete"])
+
+    def test_protected_settings_not_transferable_even_in_open_root(self):
+        secret_folder = self.blend_dir / "settings"
+        secret_folder.mkdir()
+        self.cfg["_config_dir"] = str(secret_folder)
+        target = secret_folder / "config.json"
+        target.write_text("{}")
+        got, _ = self.run_cmd("get", {"path": str(target)})
+        self.assertEqual(got["status"], "error")
+        self.assertEqual(self.put(str(target), b"bad", overwrite=True)["status"], "error")
 
     def test_get_allows_readable_roots_put_does_not(self):
         rd = self.tmp / "renders"
