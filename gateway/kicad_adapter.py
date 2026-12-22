@@ -87,28 +87,157 @@ def cli_path(apps):
     return None
 
 
+def _windows():
+    """Return only top-level KiCad PCB Editor windows on the current Windows desktop.
+
+    Do not enumerate other apps' titles into results. KiCad may host the PCB Editor
+    in pcbnew.exe or in kicad.exe (project manager). The English title is the
+    supported identification contract; unknown/localized titles fail closed.
+    """
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    u.EnumWindows.argtypes = [callback, wintypes.LPARAM]
+    u.EnumWindows.restype = wintypes.BOOL
+    u.GetForegroundWindow.restype = wintypes.HWND
+    u.IsWindowVisible.argtypes = [wintypes.HWND]
+    u.IsIconic.argtypes = [wintypes.HWND]
+    u.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+    u.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD,
+                                           wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    windows = []
+    foreground = u.GetForegroundWindow()
+
+    @callback
+    def visit(hwnd, _):
+        if not u.IsWindowVisible(hwnd):
+            return True
+        length = u.GetWindowTextLengthW(hwnd)
+        if not length:
+            return True
+        title = ctypes.create_unicode_buffer(length + 1)
+        u.GetWindowTextW(hwnd, title, len(title))
+        if not re.search(r"(?:^|\s[—–-]\s)PCB Editor$", title.value, re.IGNORECASE):
+            return True
+        pid = wintypes.DWORD()
+        u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        proc = k.OpenProcess(0x1000, False, pid.value)
+        if not proc:
+            return True
+        try:
+            path = ctypes.create_unicode_buffer(32768)
+            size = wintypes.DWORD(len(path))
+            if not k.QueryFullProcessImageNameW(proc, 0, path, ctypes.byref(size)):
+                return True
+            if _stem(path.value) not in ("pcbnew", "kicad"):
+                return True
+            windows.append({"title": title.value, "pid": pid.value,
+                            "foreground": hwnd == foreground,
+                            "minimized": bool(u.IsIconic(hwnd))})
+        finally:
+            k.CloseHandle(proc)
+        return True
+
+    if not u.EnumWindows(visit, 0):
+        raise ValueError("Unable to enumerate KiCad PCB Editor windows")
+    return windows
+
+
+def _window_board(window):
+    title = window["title"].strip()
+    if title.casefold() == "pcb editor":
+        return None
+    name = re.sub(r"\s[—–-]\sPCB Editor$", "", title, flags=re.IGNORECASE).lstrip("*").strip()
+    # A dot in a board name is legal: only strip the actual KiCad extension.
+    return name.casefold().removesuffix(".kicad_pcb") if name else None
+
+
+def _target_window(windows):
+    restored = [w for w in windows if not w["minimized"]]
+    foreground = [w for w in restored if w["foreground"]]
+    if len(foreground) == 1:
+        target = foreground[0]
+    elif len(restored) == 1:
+        target = restored[0]
+    elif not restored:
+        raise ValueError("No visible, restored KiCad PCB Editor. Restore the intended editor and run kicad status.")
+    else:
+        raise ValueError("Several KiCad PCB Editors are restored. Minimize the others or focus the intended editor, then run kicad status.")
+    if not _window_board(target):
+        raise ValueError("The visible PCB Editor is untitled. Open or save a named .kicad_pcb in that editor first; no other board will be edited.")
+    return target
+
+
+def _board_matches(window, board):
+    name = str(board.name).replace("\\", "/").rsplit("/", 1)[-1]
+    return bool(name) and _window_board(window) == name.casefold().removesuffix(".kicad_pcb")
+
+
+def _close(cad):
+    # kicad-python 0.7.x has no public close(); release its NNG connection.
+    close = getattr(cad, "close", None)
+    if close:
+        close()
+    elif cad._client.connected:
+        cad._client._conn.close()
+
+
+def _windows_connection(KiCad, timeout, windows, errors):
+    target = _target_window(windows)
+    # KiCad documents api-PID.sock for additional processes. The default endpoint
+    # can belong to a minimized editor, especially on Windows with shared pipes.
+    endpoint = f"ipc://{tempfile.gettempdir()}\\kicad\\api-{target['pid']}.sock"
+    duplicate = sum(_window_board(w) == _window_board(target) for w in windows) > 1
+    failures = []
+    probe_errors = errors + (ValueError,)
+    for socket, kind in ((endpoint, "per-process"), (None, "default")):
+        if kind == "default" and duplicate:
+            failures.append("default socket is ambiguous (duplicate board titles)")
+            continue
+        cad = KiCad(socket_path=socket, kicad_token="", timeout_ms=timeout)
+        try:
+            board = _board(cad)
+            if not _board_matches(target, board):
+                failures.append(f"{kind} IPC reports {board.name!r}, not the selected editor")
+                _close(cad)
+                continue
+            return cad, target, kind
+        except probe_errors as exc:
+            failures.append(str(exc))
+            _close(cad)
+    raise ValueError(f"Cannot verify IPC for {target['title']!r}: "
+                     + "; ".join(failures)
+                     + ". Enable IPC in this editor. If KiCad is sharing a Windows pipe, save and close other editors yourself, then restart this one.")
+
+
 @contextlib.contextmanager
-def connection(timeout=3000):
+def connection(timeout=3000, windows=None):
     try:
         from kipy import KiCad
         from kipy.errors import ApiError, ConnectionError as IPCError
     except ImportError as exc:
         raise ValueError("Install kicad-python in Studiohand's Python environment: pip install -r requirements.txt") from exc
-    cad = KiCad(timeout_ms=timeout)
+    errors = (IPCError, ApiError)
+    if sys.platform == "win32":
+        cad, target, kind = _windows_connection(KiCad, timeout, _windows() if windows is None else windows, errors)
+        cad._studiohand_window = target
+        cad._studiohand_endpoint = kind
+    else:
+        cad = KiCad(timeout_ms=timeout)
     try:
         yield cad
-    except (IPCError, ApiError) as exc:
+    except errors as exc:
         raise ValueError("KiCad IPC: " + str(exc) +
                          ". Open the PCB Editor and enable Preferences > Plugins > Enable IPC API; inspect before retrying edits.") from exc
     finally:
-        # kicad-python 0.7.x has no public close(); release its NNG connection.
-        close = getattr(cad, "close", None)
-        if close:
-            close()
-        else:
-            client = cad._client
-            if client.connected:
-                client._conn.close()
+        _close(cad)
 
 
 def _board(cad):
@@ -116,7 +245,11 @@ def _board(cad):
     docs = cad.get_open_documents(DocumentType.DOCTYPE_PCB)
     if len(docs) != 1:
         raise ValueError("Open exactly one PCB Editor board for the live adapter (found %d)" % len(docs))
-    return cad.get_board()
+    board = cad.get_board()
+    target = getattr(cad, "_studiohand_window", None)
+    if target is not None and not _board_matches(target, board):
+        raise ValueError("Selected PCB Editor changed its board; run kicad status again")
+    return board
 
 
 def identity(board):
@@ -141,10 +274,16 @@ def status(apps, timeout=3000):
         result["detail"] = "Add pcbnew.exe (PCB Editor) to Studiohand Programs"
         return result
     try:
-        with connection(timeout) as cad:
+        windows = _windows() if sys.platform == "win32" else None
+        if windows is not None:
+            result["windows"] = windows
+        with connection(timeout, windows=windows) as cad:
             version = cad.get_version()
             result["version"] = version.full_version
             result.update(identity(_board(cad)), online=True)
+            if windows is not None:
+                result["window"] = cad._studiohand_window
+                result["endpoint"] = cad._studiohand_endpoint
     except ValueError as exc:
         result["detail"] = str(exc)
     return result

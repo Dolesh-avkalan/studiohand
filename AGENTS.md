@@ -60,6 +60,8 @@ See [docs/freecad.md](docs/freecad.md) for setup and formats.
 ## Live KiCad
 
 Start with `kicad status` and `kicad inspect`; use the returned board_id for each change or live snapshot.
+On Windows, the adapter verifies the restored named PCB Editor window against its IPC board.
+If ambiguous, ask the person to restore the intended editor and minimize others; never close their boards.
 KiCad 10 supports live PCB Editor IPC, not live schematic editing. Use `kicad outline`, `move`, `route`, `via`,
 `select`, `refill`, or full `kicad exec --code @pcb.py --board-id ID --why "..." ` with the owner's Allow scripts.
 PCB coordinates and widths are millimetres in typed commands (official KiPy wrappers use nanometres).

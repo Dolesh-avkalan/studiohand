@@ -101,6 +101,77 @@ class Gateway(unittest.TestCase):
             run.assert_not_called()
 
 
+class WindowRouting(unittest.TestCase):
+    @staticmethod
+    def window(title, pid=1, minimized=False, foreground=False):
+        return dict(title=title, pid=pid, minimized=minimized, foreground=foreground)
+
+    class FakeIPC(Exception):
+        pass
+
+    def probe(self, windows, names):
+        calls = []
+        closed = []
+        def create(socket_path, **kwargs):
+            kind = "default" if socket_path is None else "per-process"
+            calls.append(kind)
+            name = names.get(kind)
+            if isinstance(name, Exception):
+                raise name
+            return types.SimpleNamespace(name=name, close=lambda: closed.append(kind))
+        def get_board(cad):
+            if cad.name is None:
+                raise self.FakeIPC("connection refused")
+            return types.SimpleNamespace(name=cad.name)
+        with patch.object(adapter, "_board", side_effect=get_board):
+            try:
+                cad, target, kind = adapter._windows_connection(create, 500, windows, (self.FakeIPC,))
+                return kind, target, calls, closed
+            except ValueError as exc:
+                return str(exc), None, calls, closed
+
+    def test_reproduces_user_untitled_window_minimized_sadf(self):
+        windows = [self.window("PCB Editor", 12408), self.window("*SADF — PCB Editor", 40692, minimized=True)]
+        result, target, calls, closed = self.probe(windows, {"default": "SADF.kicad_pcb"})
+        self.assertIn("untitled", result)
+        self.assertEqual(calls, [])
+
+    def test_selects_restored_named_editor_not_minimized(self):
+        windows = [self.window("*Demo — PCB Editor", 20), self.window("SADF — PCB Editor", 10, minimized=True)]
+        kind, target, calls, closed = self.probe(windows, {"per-process": "Demo.kicad_pcb", "default": "SADF.kicad_pcb"})
+        self.assertEqual(kind, "per-process")
+        self.assertEqual(target["pid"], 20)
+        self.assertEqual(calls, ["per-process"])
+
+    def test_wrong_default_board_refused(self):
+        windows = [self.window("Demo — PCB Editor", 20), self.window("SADF — PCB Editor", 10, minimized=True)]
+        result, target, calls, closed = self.probe(windows, {"default": "SADF.kicad_pcb"})
+        self.assertIn("not the selected editor", result)
+        self.assertIsNone(target)
+        self.assertEqual(closed, ["per-process", "default"])
+
+    def test_matching_default_board_allowed(self):
+        windows = [self.window("*SADF — PCB Editor", 40692), self.window("PCB Editor", 12408, minimized=True)]
+        kind, target, calls, closed = self.probe(windows, {"default": "SADF.kicad_pcb"})
+        self.assertEqual(kind, "default")
+        self.assertEqual(target["pid"], 40692)
+
+    def test_same_name_default_is_ambiguous(self):
+        windows = [self.window("SADF — PCB Editor", 1), self.window("SADF — PCB Editor", 2, minimized=True)]
+        result, target, calls, closed = self.probe(windows, {"default": "SADF.kicad_pcb"})
+        self.assertIn("ambiguous", result)
+        self.assertEqual(calls, ["per-process"])
+
+    def test_multiple_restored_require_focus(self):
+        windows = [self.window("A — PCB Editor", 1), self.window("B — PCB Editor", 2)]
+        with self.assertRaisesRegex(ValueError, "Several"):
+            adapter._target_window(windows)
+        windows[1]["foreground"] = True
+        self.assertEqual(adapter._target_window(windows)["pid"], 2)
+        with self.assertRaisesRegex(ValueError, "No visible"):
+            adapter._target_window([self.window("A — PCB Editor", minimized=True)])
+
+
 @unittest.skipUnless(kipy is not None, "kicad-python not installed")
 class LiveContract(unittest.TestCase):
     class Board:
