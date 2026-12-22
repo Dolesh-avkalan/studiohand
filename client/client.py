@@ -651,6 +651,9 @@ def _run(args, cfg):
         return run_cancel_render(cfg, args, project)
     if args.command == "restart-blender":
         return run_restart_blender(cfg, args, project)
+    if args.command == "worker":
+        payload = worker_payload(args)
+        return _emit(execute(cfg, "worker_" + args.action, payload, project, DEFAULT_TIMEOUT, args))
     if args.command == "job":
         return run_job(cfg, args, project)
     if args.command == "app":
@@ -1250,6 +1253,24 @@ def _job_arg_list(args):
     return out
 
 
+def worker_payload(args):
+    def inline(value):
+        return Path(value[1:]).read_text("utf-8") if value.startswith("@") else value
+
+    p = {"id": args.id, "why": args.why, "offset": args.offset, "action_id": args.action_id}
+    if args.action == "submit":
+        if not args.prompt:
+            raise SystemExit("worker submit requires --prompt")
+        p.update(prompt=inline(args.prompt), model=args.model, inputs=args.inputs, output=args.output,
+                 context_length=args.context_length, max_tokens=args.max_tokens, timeout=args.job_timeout,
+                 format=args.format, reasoning_effort=args.reasoning_effort)
+        if args.schema:
+            p.update(schema=json.loads(inline(args.schema)), format="schema")
+        if args.tools:
+            p.update(tools=json.loads(inline(args.tools)), max_steps=args.max_steps)
+    return {k: v for k, v in p.items() if v is not None}
+
+
 def run_job(cfg, args, project, files=None, stdin=None):
     """Run an approved script on the PC (outside Blender), or look at jobs."""
     def call(ctype, payload, timeout=None):
@@ -1827,6 +1848,26 @@ def build_parser():
                    help="the PC's scripts, whether each is approved, "
                         "and the recent runs")
     p.add_argument("--why", default=None)
+
+    p = sub.add_parser("worker", parents=[common], help="delegate a draft or software task to a local LLM")
+    p.add_argument("action", choices=("list", "submit", "status", "result", "cancel", "history", "tools",
+                                      "transcript", "approve", "reject"))
+    p.add_argument("id", nargs="?")
+    p.add_argument("--prompt")
+    p.add_argument("--model")
+    p.add_argument("--input", action="append", dest="inputs")
+    p.add_argument("--output")
+    p.add_argument("--context-length", type=int)
+    p.add_argument("--max-tokens", type=int)
+    p.add_argument("--job-timeout", type=int)
+    p.add_argument("--format", choices=("text", "json"))
+    p.add_argument("--schema")
+    p.add_argument("--reasoning-effort", choices=("none", "minimal", "low", "medium", "high", "xhigh"))
+    p.add_argument("--tools", help="JSON grants or @FILE")
+    p.add_argument("--max-steps", type=int)
+    p.add_argument("--action-id", help="exact pending action ID to approve or reject")
+    p.add_argument("--offset", type=int)
+    p.add_argument("--why")
 
     p = sub.add_parser("app", parents=[common],
                        help="the PC's other programs: list, open a window, close, or run one "

@@ -28,6 +28,7 @@ flowchart LR
 
 ## Benefits
 
+- **Delegate to a local model.** [Magnitude workers](docs/worker.md) generate project drafts that your agent can review.
 - **Use the software you already have.** Any program with a command line works. No plugin has to exist for it.
 - **Work from anywhere.** The agent can be on the same PC, on another computer, or in a chat app in your browser. The work runs on your PC,
   with your files and your graphics card.

@@ -111,6 +111,9 @@ TIERS = {
     "render_cancel": "C",             # stop a running render (agent's or user's)
     "restart_blender": "C",           # end a frozen Blender and start it again
     "job": "C",                       # run an approved script on this PC (outside Blender)
+    "worker_list": "A", "worker_history": "A", "worker_status": "A", "worker_result": "A",
+    "worker_submit": "C", "worker_cancel": "C", "worker_approve": "C", "worker_reject": "C",
+    "worker_tools": "A", "worker_transcript": "A",
     "job_status": "A",                # state / log / list of jobs (read-only)
     "feature": "A",                   # read the saved features of programs
     "feature_save": "B",              # save or remove one (runs nothing)
@@ -1849,10 +1852,11 @@ _COMFY = {}
 # One command at a time touches Blender, files or ComfyUI. Waiting for the person's
 # approval happens outside this lock, so the window and status stay responsive.
 _RUN_LOCK = threading.RLock()
-NO_LOCK = {"job_status", "blenders", "project_read", "project_list"}
+WORKER_READ = {"worker_list", "worker_history", "worker_status", "worker_result", "worker_tools", "worker_transcript"}
+NO_LOCK = {*WORKER_READ, "worker_cancel", "worker_approve", "worker_reject", "job_status", "blenders", "project_read", "project_list"}
 
 
-def handle(cfg, cmd, cmd_id):
+def handle(cfg, cmd, cmd_id, guard=None):
     """Run one command: (response dict, tier). Never raises for command-level errors.
     cfg["_approve"](type, tier, project, payload) -> None to go on, or the reason for no."""
     ctype, payload = cmd.get("type", ""), cmd.get("payload") or {}
@@ -1863,6 +1867,8 @@ def handle(cfg, cmd, cmd_id):
                 "pc": cfg.get("gateway_name", "main"), "error": msg}, tier
     if not isinstance(payload, dict):
         return no("payload must be an object")
+    if guard and not guard():
+        return no("worker cancelled, timed out or paused")
     if tier is not None and tier in cfg["allow_tiers"]:
         if ctype in ("exec", "run_and_verify"):     # don't ask about code that can't run
             reason = check_code(payload.get("code", ""))
@@ -1877,8 +1883,12 @@ def handle(cfg, cmd, cmd_id):
             if why_not:
                 return no(why_not)
     if ctype in NO_LOCK:
+        if guard and not guard():
+            return no("worker cancelled, timed out or paused")
         return _handle(cfg, cmd, cmd_id)
     with _RUN_LOCK:
+        if guard and not guard():
+            return no("worker cancelled, timed out or paused")
         return _handle(cfg, cmd, cmd_id)
 
 
@@ -2036,6 +2046,20 @@ def _handle(cfg, cmd, cmd_id):
         try:
             res = _comfy().run(cfg, SimpleNamespace(**globals()), ctype, payload, proj)
         except (ValueError, OSError) as e:
+            return {**base, "status": "error", "error": str(e)}, tier
+        return {**base, "status": "ok", "result": res,
+                "elapsed_ms": int((time.time() - started) * 1000)}, tier
+    if ctype.startswith("worker_"):
+        here = str(Path(__file__).resolve().parent)
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import llm_worker
+        helpers = types.SimpleNamespace(managed_dir=managed_dir, resolve_file=resolve_file,
+                                        utcnow=utcnow, _job_write=_job_write,
+                                        handle=handle, tiers=TIERS)
+        try:
+            res = llm_worker.dispatch(helpers, cfg, ctype, proj, payload)
+        except (OSError, ValueError, RuntimeError) as e:
             return {**base, "status": "error", "error": str(e)}, tier
         return {**base, "status": "ok", "result": res,
                 "elapsed_ms": int((time.time() - started) * 1000)}, tier

@@ -97,6 +97,40 @@ class Chain(unittest.TestCase):
         self.assertEqual(self.blender.got[-1]["cmd"], "exec")
         self.assertEqual(self.s.workspace.recent(5)[0]["why"], "try")
 
+    def test_local_worker_dispatches_reviewed_blender_script(self):
+        import llm_worker
+        replies = [
+            ('{"tool":"edit","arguments":{"code":"result = 42"}}', "stop"),
+            ('{"final":"reviewed script sent"}', "stop"),
+        ]
+        grant = {"name": "edit", "command": "exec", "description": "Edit scene",
+                 "mode": "review", "parameters": {"code": {"description": "Blender Python"}}}
+        with unittest.mock.patch.object(llm_worker, "complete", side_effect=replies):
+            r = self.send("worker_submit", {"prompt": "make a change", "model": "local", "tools": [grant]})
+            self.assertEqual(r["status"], "ok", r)
+            jid = r["result"]["id"]
+            for _ in range(100):
+                r = self.send("worker_status", {"id": jid})["result"]
+                if r["state"] == "waiting_review":
+                    break
+                time.sleep(.02)
+            self.assertEqual(r["state"], "waiting_review", r)
+            self.assertFalse(any(a["cmd"] == "exec" for a in self.blender.got))
+            r = self.send("worker_approve", {"id": jid, "action_id": r["pending"]["id"]})
+            self.assertEqual(r["status"], "ok", r)
+            for _ in range(100):
+                r = self.send("worker_result", {"id": jid})["result"]
+                if r["state"] not in llm_worker.ACTIVE_STATES:
+                    break
+                time.sleep(.02)
+            self.assertEqual(r["state"], "done", r)
+            self.assertEqual(r["text"], "reviewed script sent")
+            self.assertEqual(self.blender.got[-1]["cmd"], "exec")
+            self.assertEqual(self.blender.got[-1]["args"]["code"], "result = 42")
+            actions = [event for event in self.s.workspace.recent(20) if event["type"] == "exec"]
+            self.assertEqual(actions[0]["channel"], "local-worker")
+            self.assertEqual(actions[0]["agent"], "worker:" + jid)
+
     def test_the_same_id_never_runs_twice(self):
         self.send("exec", {"code": "result = 1"}, cid="same")
         self.send("exec", {"code": "result = 1"}, cid="same")

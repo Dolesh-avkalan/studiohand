@@ -43,6 +43,8 @@ SEEN_MAX = 500
 PART = 500_000          # characters in one message to the broker
 # what the person reads in an approval request
 WORDS = {
+    "worker_submit": "generate a draft with a local model", "worker_cancel": "cancel local inference",
+    "worker_approve": "approve the local worker action", "worker_reject": "reject the local worker action",
     "exec": "run a script in Blender", "run_and_verify": "run a script in Blender and check it",
     "undo": "undo changes in Blender", "save": "save a Blender file", "open": "open another Blender file",
     "export": "export from Blender", "render": "start a render", "render_cancel": "stop a render",
@@ -153,6 +155,7 @@ class Service:
             "hf_token": d.get("hf_token"), "civitai_token": d.get("civitai_token"),
             "_config_dir": str(self.settings.home), "_config_path": str(self.settings.path),
             "_workspace": self.workspace, "_approve": self.ask, "_paused": lambda: self.paused,
+            "_worker_call": self.run_worker_action,
             "_freecad_access": lambda: {"apps": self.settings.data["programs"],
                                         "app_scripts": self.settings.data.get("script_programs") or []},
         }
@@ -220,7 +223,12 @@ class Service:
         return "the person said no in the Studiohand window; ask them before trying another way"
 
     # ---- commands ----
-    def run(self, cmd, channel="local", agent=None):
+    def run_worker_action(self, cmd, job, guard, expected_root):
+        if self.cfg["managed_root"] != expected_root:
+            return {"status": "error", "error": "workspace changed; stop worker"}
+        return self.run(cmd, channel="local-worker", agent="worker:" + job, guard=guard)
+
+    def run(self, cmd, channel="local", agent=None, guard=None):
         cid = str(cmd.get("id") or "")
         project = cmd.get("project") or "default"
         if not gw.targets_me(self.cfg, cmd):
@@ -229,7 +237,8 @@ class Service:
         if self.paused:
             return {"id": cid, "status": "error", "type": cmd.get("type"), "paused": True,
                     "error": "the person paused agents in the Studiohand window; wait until they resume"}
-        resp, tier = gw.handle(self.cfg, cmd, cid)
+        resp, tier = (gw.handle(self.cfg, cmd, cid, guard=guard) if guard else
+                      gw.handle(self.cfg, cmd, cid))
         for a, b in (("_screenshot_b64", "screenshot_b64"), ("_screenshots_b64", "screenshots_b64")):
             if a in resp:
                 resp[b] = resp.pop(a)

@@ -51,6 +51,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 | `cancel-render` (cancel-render, render_cancel) | a render is running (busy_rendering in status, or commands answer 'Blender is rendering') and the user wants Blender free again: an agent render or one the user started with F12 / Ctrl+F12 and can't stop themselves | `cancel-render --project P   (then status: busy_rendering false)` | 0.1 |
 | `restart-blender` (restart-blender, restart_blender) | Blender does not answer (a blocking render or a script froze it, or it crashed) and the user is away: the gateway on the PC ends Blender and starts it again. Unsaved changes in the old Blender are lost | `restart-blender @/blend/x_v3.blend   (then status)` | 0.1 |
 | `job` (job, job_status) | work that needs the PC itself rather than Blender: ffmpeg, GPU tools, batches. Only scripts in the PC's jobs folder run, and only the person can put one there | `job encode_mp4 --detach --wait --args "--frames @/renders/f_%04d.png --start 1 --end 48 --out @/final/clip.mp4"` | 0.1 |
+| `worker` (worker, worker_list, worker_submit, worker_status, worker_result, worker_cancel, worker_history, worker_tools, worker_transcript, worker_approve, worker_reject) | delegate asynchronous text, JSON, script generation or actual software tasks to Magnitude on this PC. Grant tool commands, review exact pending actions and inspect execution transcripts. | `worker submit --model MODEL --prompt "Review this file" --input @/ai/draft.py --why "Check draft"` | 0.1 |
 | `app` (app) | the work needs another program on the PC: run it from its command line on project files (a Nuke or After Effects render, a Houdini script, an ffmpeg convert) and read its output, or open and close its window. Only programs the person added in the Studiohand window. It can't click inside a window | `app list   then   app run ffmpeg --args "-i @/renders/a.mov @/final/a.mp4" --wait` | 0.1 |
 | `feature` (feature) | before working out a program's command line: look for a saved feature. And after: when a command worked and will be needed again, or the person asks for a new feature of a program, save it, so every agent on this PC can use it in one line | `feature run ffmpeg preview --set input=@/renders/a.mov --set output=@/final/a.mp4 --wait` | 0.6 |
 | `blenders` (blenders) | the user works in their Blender and wants you in a separate one: a headless worker the gateway runs on the same PC. Start it with `restart-blender --blender worker [FILE]`, then every command with `--blender worker`. One .blend can be open in only one Blender: work on a copy (save --dest @/blend/NAME_worker.blend) and hand results back as files, renders or a saved version | `export STUDIOHAND_BLENDER=worker; restart-blender @/blend/shot_worker.blend; status; exec --code @step.py; render --frames 1-48 --out @/renders/w/f_ --wait` | 0.1 |
@@ -283,6 +284,23 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 - `--kill ID`: stop a running job. Different programs run side by side, up to 4; the same one runs once at a time
 - `--list`: the PC's scripts, approved or not (with fingerprints), and recent runs
 - `--why TEXT`: reason, for the log
+
+### worker
+
+- `list | history`: test connectivity and list model IDs, or show recent project jobs
+- `submit --prompt TEXT`: start a job, or use --prompt @FILE with MCP files
+- `--model ID`: override the locally configured model
+- `--input @/PATH`: UTF-8 project input (repeatable)
+- `--output NAME`: new draft filename under @/ai/workers/ID/
+- `--context-length N / --max-tokens N / --job-timeout S`: lower local context, generation and time limits
+- `--format text|json / --schema @FILE`: request text, JSON object or strict object schema
+- `status ID | result ID [--offset N] | cancel ID`: check log, read draft by character offset or stop
+- `tools | transcript ID`: discover gateway command types or read the paginated action log
+- `--reasoning-effort LEVEL`: model-supported reasoning mode; none for fast tool tasks on Gemma
+- `--tools @FILE`: job-specific JSON grants for iterative software commands
+- `--max-steps N`: maximum delegated tool actions (1-24, default 8)
+- `approve ID --action-id ACTION | reject ID --action-id ACTION`: decide the exact pending command
+- `--why TEXT`: intent for the Studiohand window
 
 ### app
 
