@@ -49,9 +49,13 @@ Note lasting decisions with `project note --name SLUG --kind decision --text "..
 For CAD, start with `studiohand freecad status`, then `freecad inspect` and `freecad shot`. These work in the
 person's open FreeCAD GUI. Use `freecad new NAME` to start a new document, then `freecad exec --code @model.py --why "..." --document NAME`
 with `App`, `Gui`, `Part`, `Sketcher` and `doc` available. FreeCAD scripts require the person's **Allow scripts** permission
-and are full Python, not Blender's script filter. Use dedicated file commands and save versions; don't close or overwrite
-the person's work. The `--document` guard uses the internal name reported by status. Inspect and take a viewport shot
-after each change. See [docs/freecad.md](docs/freecad.md) for setup.
+and are full Python, not Blender's script filter. Use `freecad formats` to discover installed handlers,
+`freecad import PATH` to insert geometry or merge another FCStd, and `freecad export PATH --objects NAME,NAME`
+or `--all` to exchange models. Use `put`/`get` to transfer bytes; use `freecad save` to preserve parametric history.
+Optional import/export handlers require Allow scripts; macro/script files are not geometry. Use `freecad activate NAME`
+to switch documents without closing them. Save versions; don't close or overwrite the person's work.
+The `--document` guard uses the internal name from status. Inspect, validate, and take a shot after edits.
+See [docs/freecad.md](docs/freecad.md) for setup and formats.
 
 ## Scripts in Blender
 
@@ -120,9 +124,10 @@ Write `studiohand` below as the command you were given (the installed `studiohan
 
 **FreeCAD (live CAD document)**
 
-- work in the live FreeCAD GUI -> `freecad status`, `freecad inspect`, `freecad shot`, `freecad exec --code @model.py --why "edit"`
-- create / open / save / export a document -> `freecad new NAME`, `freecad open PATH.FCStd`, `freecad save @/final/model.FCStd`, `freecad export @/final/model.step --objects Body`
-- change the view or undo -> `freecad view --view iso --fit`, `freecad undo`
+- work in the live FreeCAD GUI -> `freecad status`, `freecad inspect`, `freecad validate`, `freecad shot`, `freecad exec --code @model.py --why "edit"`
+- exchange geometry -> `freecad formats`, `freecad import PATH.step`, `freecad export @/final/model.stl --all` (or `--objects Body`)
+- manage native documents -> `freecad new NAME`, `freecad open PATH.FCStd`, `freecad activate NAME`, `freecad save @/final/model.FCStd`
+- select, recompute and frame the view -> `freecad select NAME,NAME`, `freecad recompute`, `freecad view --view iso --fit`, `freecad undo`, `freecad redo`
 
 **Project, session, setup**
 

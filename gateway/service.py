@@ -50,7 +50,7 @@ WORDS = {
     "folder": "make the project's folders", "app": "open or close a program",
     "feature_save": "save a feature of a program", "job": "run a script on this PC",
     "freecad_edit": "change the live FreeCAD document",
-    "freecad_file": "open, save or export a FreeCAD document",
+    "freecad_file": "open, import, save or export a FreeCAD document",
     "omniverse_edit": "edit the isolated Omniverse scene layer, frame the viewport or control simulation",
     "omniverse_file": "export the managed Omniverse USD layer",
     "comfy_edit": "change ComfyUI", "comfy_run": "run a ComfyUI workflow",

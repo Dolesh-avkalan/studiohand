@@ -176,7 +176,7 @@ Pull requests are welcome, and so are forks.
 
 - [Remote access](docs/remote-access.md): Cloudflare and the MCP link, with pictures
 - [Setup](docs/setup.md): a second PC, the background Blender, updates, removing it
-- [Live FreeCAD](docs/freecad.md): connect the visible CAD window, model parametrically and save/export
+- [Live FreeCAD](docs/freecad.md): connect the visible CAD window, model parametrically, validate, import/export geometry and save native documents
 - [Safety](docs/safety.md): what is checked, and what is not
 - [Add a tool](docs/add-a-tool.md): any program, and how agents add features to it
 - [How it works](docs/design.md): the parts, and why it is built this way
