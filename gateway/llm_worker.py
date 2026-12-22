@@ -515,7 +515,7 @@ def agent_run(gw, cfg, home, path, job, opts, body, control, grants):
         try:
             text, reason = control.infer(cfg, home, opts, body)
         except ValueError as e:
-            if not job.get("cad") or protocol_errors >= opts.get("retries",0) or str(e) != "provider did not produce a JSON object": raise
+            if protocol_errors >= opts.get("retries",0) or str(e) != "provider did not produce a JSON object": raise
             protocol_errors += 1
             messages.append({"role":"user","content":"Your previous response was not a JSON object. Return exactly one complete JSON action or final report."})
             continue
@@ -524,7 +524,7 @@ def agent_run(gw, cfg, home, path, job, opts, body, control, grants):
             if reason == "length":
                 raise ValueError("generation hit token limit; use shorter complete JSON")
         except ValueError as e:
-            if not job.get("cad") or protocol_errors >= opts.get("retries", 0): raise
+            if protocol_errors >= opts.get("retries", 0): raise
             protocol_errors += 1
             messages.append({"role":"user","content":"Invalid action: " + str(e) + ". Return a corrected complete JSON action."})
             continue
@@ -708,7 +708,8 @@ def start_next(gw, cfg, home):
                 gw._job_write(str(path),job)
         control.event=provider_event
         record(gw,path,job,"running")
-        control.telemetry = worker_telemetry.Telemetry(lambda value, secret=api_key(home): redact(value, secret))
+        control.telemetry = worker_telemetry.Telemetry(lambda value, secret=api_key(home): redact(value, secret),
+                                                       trace_path=path.with_suffix(".trace.txt"))
         ACTIVE[home] = path,job,control
         threading.Thread(target=run, daemon=True, args=(gw,run_cfg,home,path,job,opts,body,control,grants)).start()
     except (ValueError,OSError,RuntimeError,KeyError) as e:
