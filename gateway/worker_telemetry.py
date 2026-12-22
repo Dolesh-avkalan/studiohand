@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Local worker progress, bounded SSE aggregation and host memory pressure.
-No private reasoning text is retained: only its character count.
+Provider reasoning text is written only to an optional local trace; remote snapshots retain counts.
 """
 import ctypes
 import json
@@ -104,7 +104,7 @@ def public_summary_prefix(text):
 
 
 class Telemetry:
-    def __init__(self, clean_summary=None):
+    def __init__(self, clean_summary=None, trace_path=None):
         self.lock = threading.Lock()
         self.started = time.monotonic()
         self.request_start = None
@@ -116,6 +116,13 @@ class Telemetry:
         self.summary_buffer = ""
         self.summary_complete = False
         self.clean_summary = clean_summary or (lambda value: value)
+        self.trace = None
+        self.trace_kind = None
+        if trace_path is not None:
+            try:
+                self.trace = Path(trace_path).open("a", encoding="utf-8")
+            except OSError:
+                pass
         self.usage = {}
         self.mode = "idle"
         self.memory = {}
@@ -141,6 +148,23 @@ class Telemetry:
             if sensor:
                 sensor.close()
 
+    def _trace(self, kind, value):
+        # Local-only provider output. It is not part of the remote status or transcript.
+        if not self.trace or not value:
+            return
+        try:
+            if kind != self.trace_kind:
+                self.trace.write("\n\n--- " + kind + " ---\n")
+                self.trace_kind = kind
+            self.trace.write(value)
+            self.trace.flush()
+        except (OSError, UnicodeError):
+            try:
+                self.trace.close()
+            except OSError:
+                pass
+            self.trace = None
+
     def begin(self, streaming):
         with self.lock:
             self.request_start = time.monotonic()
@@ -152,6 +176,7 @@ class Telemetry:
             self.summary_complete = False
             self.usage = {}
             self.mode = "stream" if streaming else "non_stream"
+            self._trace("REQUEST " + str(self.request_count), time.strftime("%Y-%m-%d %H:%M:%S"))
 
     def non_stream(self):
         with self.lock:
@@ -164,6 +189,8 @@ class Telemetry:
                     self.first_output = time.monotonic()
                 self.content_chars += len(content)
                 self.reasoning_chars += len(reasoning)
+                self._trace("MODEL REASONING", reasoning)
+                self._trace("MODEL RESPONSE", content)
                 if content and not self.summary_complete and len(self.summary_buffer) < 4096:
                     self.summary_buffer += content[:4096-len(self.summary_buffer)]
                     _, self.summary_complete = public_summary_prefix(self.summary_buffer)
@@ -181,10 +208,18 @@ class Telemetry:
             if self.request_start is not None and self.finished_at is None:
                 self.finished_at = time.monotonic()
                 self.inference_seconds += self.finished_at-self.request_start
+                self._trace("REQUEST COMPLETE", time.strftime("%Y-%m-%d %H:%M:%S"))
 
     def close(self):
         self.end()
         self.stop.set()
+        with self.lock:
+            if self.trace:
+                try:
+                    self.trace.close()
+                except OSError:
+                    pass
+                self.trace = None
 
     def snapshot(self):
         with self.lock:
@@ -210,7 +245,7 @@ class Telemetry:
                     "host_memory":dict(self.memory)}
 
 def read_sse(response, telemetry):
-    """Reassemble OpenAI-compatible delta content; never retain reasoning text."""
+    """Reassemble OpenAI-compatible delta content; trace provider text locally only."""
     output, size, finish, done, usage = [], 0, None, False, {}
     for raw in response:
         if len(raw)>MAX_OUTPUT:
