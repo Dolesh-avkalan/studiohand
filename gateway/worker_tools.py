@@ -4,8 +4,11 @@
 The model emits a JSON action or final answer. The gateway owns all dispatch,
 approval, project and PC routing. A grant never gives the model a shell.
 """
+import base64
+import binascii
 import json
 import re
+import struct
 
 MAX_TOOLS = 12
 MAX_STEPS = 24
@@ -49,18 +52,24 @@ def validate(grants, tiers):
     out = {}
     for g in grants:
         if not isinstance(g, dict) or set(g) - {
-                "name", "command", "description", "payload", "parameters", "mode"}:
+                "name", "command", "description", "payload", "parameters", "mode", "vision"}:
             raise ValueError("invalid worker tool grant")
         name, command = g.get("name"), g.get("command")
         description = g.get("description")
         payload, params = g.get("payload", {}), g.get("parameters", {})
         mode = g.get("mode", "review")
+        vision = g.get("vision", False)
         if (not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name)
                 or name in out or not isinstance(command, str) or command not in catalog(tiers)
                 or not isinstance(description, str) or not description.strip()
                 or mode not in ("auto", "review") or not isinstance(payload, dict)
                 or not isinstance(params, dict)):
             raise ValueError("invalid worker tool name, command, description or mode")
+        # A visual observation is an explicit grant for a Blender scene preview only.
+        if type(vision) is not bool or (vision and (command != "shot" or
+                payload.get("mode") not in ("render", "viewport", "opengl") or
+                "mode" in params or "full" in params or payload.get("full"))):
+            raise ValueError("vision requires a fixed Blender scene shot (render, viewport or opengl)")
         for key in [*payload, *params]:
             if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,63}", key):
                 raise ValueError("tool payload fields cannot change gateway routing or private options")
@@ -81,14 +90,15 @@ def validate(grants, tiers):
                 or (command == "job" and ({"files", "stdin"} & (set(payload) | set(params))))):
             raise ValueError(f"{command} with scripts requires review mode")
         out[name] = {"name": name, "command": command, "description": description,
-                     "payload": payload, "parameters": params, "mode": mode}
+                     "payload": payload, "parameters": params, "mode": mode, **({"vision": True} if vision else {})}
     return out
 
 
 def instruction(grants):
     # No API-specific function calling support needed. Disclose parameter
     # descriptions, not fixed data, which may contain the senior agent's code.
-    tools = [{"name": g["name"], "description": g["description"], "arguments": g["parameters"]}
+    tools = [{"name": g["name"], "description": g["description"], "arguments": g["parameters"],
+              **({"returns": "Actual screenshot pixels when available; inspect before refining."} if g.get("vision") else {})}
              for g in grants.values()]
     return (
         "You are a delegated Studiohand software worker. Complete the senior agent's task using "
@@ -131,7 +141,7 @@ def parse(text, grants):
 
 
 def bounded_result(response, limit=16000):
-    """Never send image bytes or file transfer chunks to a text worker."""
+    """Keep all binary data out of text observations and public transcripts."""
     omit = {"data_b64", "screenshot_b64", "screenshots_b64", "_screenshot_b64",
             "_screenshots_b64", "image_b64", "images_b64"}
     def clean(value):
@@ -143,3 +153,75 @@ def bounded_result(response, limit=16000):
         return value
     text = json.dumps(clean(response), ensure_ascii=False)
     return text if len(text) <= limit else text[:limit] + "\n[truncated; inspect or request a smaller result]"
+
+
+# Bounded inline vision transport. Only gateway-generated PNG scene shots are eligible.
+MAX_IMAGE_BYTES = 2 * 1024 * 1024
+MAX_IMAGE_DIM = 1280
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+def png_dimensions(header):
+    if len(header) < 24 or header[:8] != PNG_MAGIC or header[8:16] != b"\x00\x00\x00\x0dIHDR":
+        raise ValueError("expected PNG screenshot")
+    w, h = struct.unpack(">II", header[16:24])
+    if not (0 < w <= MAX_IMAGE_DIM and 0 < h <= MAX_IMAGE_DIM):
+        raise ValueError("screenshot exceeds vision dimensions; request a smaller preview")
+    return w, h
+
+
+def vision_supported(metadata):
+    return "image" in ((metadata.get("architecture") or {}).get("input_modalities") or [])
+
+
+def vision_part(response):
+    if response.get("status") != "ok":
+        return None
+    data = response.get("screenshot_b64") or response.get("_screenshot_b64")
+    if not isinstance(data, str) or len(data) > ((MAX_IMAGE_BYTES + 2) // 3) * 4:
+        return None
+    try:
+        raw = base64.b64decode(data, validate=True)
+        if len(raw) > MAX_IMAGE_BYTES:
+            return None
+        png_dimensions(raw)
+    except (ValueError, binascii.Error):
+        return None
+    return {"type": "image_url", "image_url": {"url": "data:image/png;base64," + data}}
+
+
+def context_cost(body):
+    # Base64 bytes are transport, not language tokens. Charge a conservative
+    # visual patch allowance in addition to the existing UTF-8 text budget.
+    projected = dict(body)
+    messages, visual_cost = [], 0
+    for msg in body.get("messages", []):
+        content = msg.get("content")
+        if isinstance(content, list):
+            parts = []
+            for part in content:
+                if part.get("type") == "image_url":
+                    url = part["image_url"]["url"]
+                    header = base64.b64decode(url.split(",", 1)[1][:32], validate=True)
+                    w, h = png_dimensions(header)
+                    visual_cost += ((w + 13) // 14) * ((h + 13) // 14) + 256
+                    parts.append({"type": "image_url", "image_url": {"url": "[image]"}})
+                else:
+                    parts.append(part)
+            messages.append({**msg, "content": parts})
+        else:
+            messages.append(msg)
+    projected["messages"] = messages
+    return len(json.dumps(projected, ensure_ascii=False).encode()) + visual_cost
+
+
+def observation_text(content):
+    if isinstance(content, str):
+        return content
+    return " ".join(p.get("text", "") for p in content if p.get("type") == "text")
+
+
+def discard_old_images(messages):
+    # Retain only the newest screenshot, keeping older observation text.
+    for msg in messages:
+        if isinstance(msg.get("content"), list):
+            msg["content"] = observation_text(msg["content"]) + " [Earlier screenshot omitted.]"
