@@ -574,6 +574,7 @@ class Service:
             return 0
 
     def snapshot(self):
+        import llm_worker
         d = self.settings.data
         me = d["gateway_name"]
         pcs = [{"name": me, "this": True, "primary": bool(d["primary"]), "online": True}]
@@ -588,6 +589,7 @@ class Service:
                      "drive": True, "label": f"Drive {root[:2]}" + (f" {name}" if name else ""),
                      "note": f"{free / 1e9:,.0f} GB free"} for root, name, free in self._probe["drives"]]
         return {"ok": True, "version": VERSION, "paused": self.paused,
+                "worker_live": llm_worker.worker_live(self.settings.home),
                 "local": {"on": self.local is not None, "port": d["local_port"], "error": self.local_error},
                 "broker": dict(self.broker), "pcs": pcs, "programs": list(self._probe["programs"]),
                 "folders": folders, "approvals": self.approvals.pending(),
