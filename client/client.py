@@ -40,6 +40,7 @@ import re
 import secrets
 import shlex
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -977,30 +978,49 @@ def _get_one(cfg, remote, target, project, timeout, args):
     import hashlib
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
-    chunks, off, want, resp = [], 0, None, {}
-    while True:
-        resp = execute(cfg, "get", {"path": remote, "offset": off,
-                                          "length": CHUNK_BYTES}, project, timeout, args)
-        if resp.get("status") != "ok":
-            break
-        r = resp.get("result") or {}
-        if off == 0:
-            want = r.get("sha256")
-        chunks.append(base64.b64decode(r.get("data_b64") or ""))
-        off += int(r.get("length") or 0)
-        if r.get("complete") or not r.get("length"):
-            break
-    out = {"status": resp.get("status"), "type": "get", "remote": remote,
-           "error": resp.get("error"), "channel": resp.get("channel")}
-    if resp.get("status") == "ok":
-        data = b"".join(chunks)
-        got = hashlib.sha256(data).hexdigest()
-        if want and got != want:
-            out.update(status="error", error=f"checksum mismatch ({got} != {want})")
-        else:
-            target.write_bytes(data)
-            out.update(file=str(target), bytes=len(data), sha256=got)
-    return out
+    off, want, total, resp = 0, None, None, {}
+    digest = hashlib.sha256()
+    # Stream to a sibling temporary file, then publish only after verification.
+    # Large renders must not require the whole file to fit into client RAM.
+    with tempfile.NamedTemporaryFile(dir=target.parent, prefix=".studiohand-",
+                                     suffix=".part", delete=False) as fh:
+        part = Path(fh.name)
+        try:
+            while True:
+                resp = execute(cfg, "get", {"path": remote, "offset": off,
+                                             "length": CHUNK_BYTES}, project, timeout, args)
+                if resp.get("status") != "ok":
+                    break
+                r = resp.get("result") or {}
+                if off == 0:
+                    want, total = r.get("sha256"), int(r.get("total", -1))
+                data = base64.b64decode(r.get("data_b64") or "")
+                if (int(r.get("offset", -1)) != off or int(r.get("length", -1)) != len(data)
+                        or int(r.get("total", -1)) != total or off + len(data) > total):
+                    resp = {**resp, "status": "error", "error": "invalid download chunk"}
+                    break
+                fh.write(data)
+                digest.update(data)
+                off += len(data)
+                if r.get("complete") and off == total:
+                    break
+                if not data or r.get("complete"):
+                    resp = {**resp, "status": "error", "error": "incomplete download"}
+                    break
+            out = {"status": resp.get("status"), "type": "get", "remote": remote,
+                   "error": resp.get("error"), "channel": resp.get("channel")}
+            if resp.get("status") == "ok":
+                got = digest.hexdigest()
+                if want and got != want:
+                    out.update(status="error", error=f"checksum mismatch ({got} != {want})")
+                else:
+                    fh.close()
+                    os.replace(part, target)
+                    out.update(file=str(target), bytes=off, sha256=got)
+            return out
+        finally:
+            fh.close()
+            part.unlink(missing_ok=True)
 
 
 def _win_path_key(p):
@@ -1315,25 +1335,35 @@ def run_transfer(cfg, args, project):
             raise SystemExit("only files passed in `files` can be sent from here")
         if not src.is_file():
             raise SystemExit(f"no such file: {src}")
-        data = src.read_bytes()
         remote = _remote_target(args.dest, args.name or src.name)
         upload = secrets.token_hex(8)
-        digest = hashlib.sha256(data).hexdigest()
         resp, off = None, 0
-        while True:
-            part = data[off:off + CHUNK_BYTES]
-            payload = {"path": remote, "data_b64": base64.b64encode(part).decode(),
-                       "offset": off, "total": len(data), "upload": upload,
-                       "sha256": digest, "overwrite": bool(args.overwrite),
-                       "why": f"put {src.name}"}
-            resp = execute(cfg, "put", payload, project, timeout, args)
-            if resp.get("status") != "ok":
-                break
-            off += len(part)
-            if len(data) > CHUNK_BYTES:
-                print(f"-- put {src.name}: {off}/{len(data)} bytes", file=sys.stderr)
-            if off >= len(data):
-                break
+        with src.open("rb") as fh:
+            total = os.fstat(fh.fileno()).st_size
+            digest = hashlib.sha256()
+            for block in iter(lambda: fh.read(CHUNK_BYTES), b""):
+                digest.update(block)
+            fh.seek(0)
+            checksum = digest.hexdigest()
+            while True:
+                part = fh.read(min(CHUNK_BYTES, total - off))
+                if not part and off < total:
+                    resp = {"status": "error", "error": "source file shrank during upload"}
+                    break
+                payload = {"path": remote, "data_b64": base64.b64encode(part).decode(),
+                           "offset": off, "total": total, "upload": upload,
+                           "sha256": checksum, "overwrite": bool(args.overwrite),
+                           "why": f"put {src.name}"}
+                resp = execute(cfg, "put", payload, project, timeout, args)
+                if resp.get("status") != "ok":
+                    break
+                off += len(part)
+                if total > CHUNK_BYTES:
+                    print(f"-- put {src.name}: {off}/{total} bytes", file=sys.stderr)
+                if off >= total:
+                    if not (resp.get("result") or {}).get("complete"):
+                        resp = {**resp, "status": "error", "error": "upload incomplete"}
+                    break
         out = {"status": resp.get("status"), "type": "put", "local": str(src),
                "result": resp.get("result"), "error": resp.get("error"),
                "channel": resp.get("channel")}
