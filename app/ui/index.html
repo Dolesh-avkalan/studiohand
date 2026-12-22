@@ -1070,6 +1070,20 @@ dialog::backdrop {
         </div>
     </div>
 
+    <section id="worker-live-section" aria-labelledby="worker-live-heading">
+        <header class="section-header"><h2 id="worker-live-heading">Local AI worker</h2></header>
+        <p id="worker-live-status" aria-live="polite">Idle</p>
+        <div id="worker-live-details" hidden>
+            <p id="worker-live-model" style="overflow-wrap:anywhere"></p>
+            <p id="worker-live-speed"></p>
+            <p id="worker-live-time"></p>
+            <p id="worker-live-action"></p>
+            <p id="worker-live-memory"></p>
+            <p id="worker-live-paging"></p>
+            <small>Streaming token counts and rates are estimates until confirmed by the provider. Paging counters are system-wide, not proof of AI-process paging.</small>
+        </div>
+    </section>
+
     <section id="activity-section" aria-labelledby="activity-heading">
         <header class="section-header">
             <h2 id="activity-heading">Recent activity</h2>
@@ -2692,6 +2706,33 @@ dialog::backdrop {
         );
     }
 
+    function renderWorkerLive(s) {
+        const w = s.worker_live || {};
+        const t = w.telemetry || {};
+        const m = t.host_memory || {};
+        const f = (n, digits=1) => typeof n === "number" ? n.toFixed(digits) : "—";
+        text($("worker-live-status"), (w.state || "idle") + " · " + (w.queued || 0) + " queued");
+        $("worker-live-details").hidden = !w.id;
+        if (!w.id) return;
+        text($("worker-live-model"), w.model + " · " + w.project);
+        const source = t.token_count_source === "provider" ? "reported" : "estimated";
+        const speed = t.mode === "non_stream" ? "Non-streaming; live rate unavailable" :
+            f(t.generated_tokens, 0) + " tokens (" + source + ") · " + f(t.generation_tokens_per_s) + " tok/s";
+        text($("worker-live-speed"), speed + " · first output " + f(t.ttft_s) + " s");
+        text($("worker-live-time"), "Job " + f(t.job_elapsed_s) + " s · inference " +
+            f(t.inference_elapsed_s) + " s · request " + (t.request_count || 0) +
+            " / " + f(t.request_elapsed_s) + " s" + (t.request_active ? " (active)" : ""));
+        text($("worker-live-action"), (w.actions || 0) + " actions · last tool: " +
+            (w.latest_tool || "—") + (w.latest_vision_attached ? " · screenshot delivered" : ""));
+        text($("worker-live-memory"), "Available RAM " + f(m.available_ram_mib,0) +
+            " MiB · committed " + f(typeof m.committed_bytes === "number" ? m.committed_bytes/1073741824 : null) +
+            " GiB / " + f(typeof m.commit_limit_bytes === "number" ? m.commit_limit_bytes/1073741824 : null) + " GiB");
+        text($("worker-live-paging"), "Page-ins " + f(m.pages_input_per_s ?? m.swap_pages_in_per_s) +
+            "/s · disk page reads " + f(m.page_reads_per_s) + "/s · page writes " +
+            f(m.page_writes_per_s ?? m.swap_pages_out_per_s) + "/s · pagefile " +
+            f(m.pagefile_usage_pct) + "% occupied");
+    }
+
     function renderActivity(s) {
         const list = $("activity-list");
 
@@ -3595,6 +3636,7 @@ dialog::backdrop {
         renderRemote(s);
         renderPrograms(s);
         renderFolders(s);
+        renderWorkerLive(s);
         renderActivity(s);
         renderSettings(s);
 
