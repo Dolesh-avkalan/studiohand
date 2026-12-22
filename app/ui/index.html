@@ -2216,6 +2216,15 @@ dialog::backdrop {
         ];
 
         row._commandButtons = new Map();
+        row._bridgeHelp = el("div", "stack");
+        row._bridgeHelp.hidden = true;
+        const bridgeText = el("p", "muted small", "Open FreeCAD → View → Panels → Python console. Paste and run this one-time command. The bridge starts now and on future launches.");
+        row._bridgeCommand = el("textarea", "mono");
+        row._bridgeCommand.readOnly = true;
+        row._bridgeCommand.rows = 3;
+        row._bridgeHelp.append(bridgeText, row._bridgeCommand,
+            button("Copy command", async () => await copyText(row._bridgeCommand.value)));
+        row.append(row._bridgeHelp);
 
         for (const [action, label, method] of commands) {
             const control = button(label, async btn => {
@@ -2235,7 +2244,13 @@ dialog::backdrop {
                         btn,
                         row._error,
                         method,
-                        [row._item.id]
+                        [row._item.id],
+                        { success: result => {
+                            if (action === "install" && result.command) {
+                                row._bridgeCommand.value = result.command;
+                                row._bridgeHelp.hidden = false;
+                            }
+                        }}
                     );
                 } finally {
                     row._commandBusy = false;
@@ -2308,6 +2323,10 @@ dialog::backdrop {
         );
 
         const actions = new Set(program.actions || []);
+        if (program.bridge === "freecad") {
+            text(row._commandButtons.get("install"), "Install bridge");
+            if (program.state === "listening") row._bridgeHelp.hidden = true;
+        }
 
         for (const [action, control] of row._commandButtons) {
             control.hidden = !actions.has(action);

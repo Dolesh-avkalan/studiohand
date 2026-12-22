@@ -58,6 +58,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 | `files` (put, get) | move files between you and the PC | `put music.mp3 --dest //Audio/ \| get //Renders/f001.png \| get //Renders/f_####.png --frames 1-90:10` | 0.1 |
 | `pair` (pair, mcp) | the person gave you an address and this computer is not connected yet, or your key was refused | `pair https://broker.example --name "Claude Code" \| pair --code ABCD-EFGH-JKMN` | 0.2 |
 | `pcs` (xfer, pcs) | there is more than one PC (each runs Studiohand and is connected to the same cloud broker): see which are online, run a command on one of them, or copy a file (render, asset, .blend) from one to another | `pcs \| xfer @/renders/teaser.mp4 --from studio --to laptop --dest @/final/ \| ls --path @/ --pc laptop` | 0.1 |
+| `freecad` (freecad, freecad_edit, freecad_file) | inspect and edit the live FreeCAD CAD document, parametric solids, Sketcher constraints and assemblies, or create a viewport image / export a model | `freecad inspect \| freecad exec --code @model.py --why "add a constrained sketch" \| freecad shot` | 0.8.0 |
 | `comfy` (comfy, comfy_edit, comfy_run, comfy_download) | generate or process images / video with ComfyUI on the PC (local models, no credits): run any workflow, build one node by node, or edit the graph the user has open, like exec does in Blender. Paid cloud nodes are refused | `comfy run krea2-t2i --set prompt="a glass pen on slate" --set width=1024 --wait \| comfy canvas edit '[{"op":"set","node":8,"widget":"steps","value":12}]'` | 0.1 |
 | `agent-keys` (agent.fcurves, agent.keys, agent.clear_keys, agent.scene) | keyframes in Blender 5 layered actions: list, read, delete (whole curves or a frame range) | `agent.fcurves(obj); agent.keys(obj, 'Press'); agent.clear_keys(obj, r'CTRL_Hand.*location', start=72)` | 0.1 |
 | `agent-nodes` (agent.arrange_nodes, agent.node_report) | after building or changing a node graph, or to clean up spaghetti: lay it out and wire it like an electrician (frames left to right by data flow, columns, wires in their own lanes through reroutes, never behind a node, local copies of input nodes per frame, a Group Input per frame) so the user and any agent can read it frame by frame from screenshots; then list what still makes it hard to read | `result = agent.arrange_nodes('IR_InkTrail'); result['report'] = agent.node_report('IR_InkTrail')` | 0.1 |
@@ -327,6 +328,22 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 - `xfer --name N`: file name on the target PC
 - `xfer --overwrite`: replace an existing file on the target PC
 - `--pc NAME (any command)`: run it on that PC; default STUDIOHAND_PC, else the primary PC. @/ paths use that PC's workspace
+
+### freecad
+
+- `status`: live FreeCAD version, active document and open documents
+- `inspect [NAME]`: object tree, dimensions, shape validity, and selected objects; one object includes properties
+- `shot [-o PATH]`: PNG of the current 3D viewport
+- `new [NAME]`: create a new live document without closing existing documents
+- `exec --code @FILE --why REASON`: run Python in the active document; requires the owner's Allow scripts permission
+- `--document NAME`: optional guard: refuse if a different document is active
+- `view --view iso|front|rear|top|bottom|left|right --fit`: orient or frame the model in the live window
+- `undo`: undo the latest FreeCAD document transaction (including the user's; inspect before undoing)
+- `open PATH.FCStd`: open a saved document in the live GUI without closing other documents
+- `save PATH.FCStd`: save a version; explicit --overwrite required for an existing file
+- `export PATH.step|PATH.stl --objects NAME,NAME`: export explicit internal object names or the current selection
+- `--overwrite`: replace an existing output with the owner's permission
+- `--out PATH`: shot: local PNG destination
 
 ### comfy
 

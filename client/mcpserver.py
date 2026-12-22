@@ -20,13 +20,13 @@ from pathlib import Path
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 LOOK = {"doctor", "status", "inspect", "scene", "shot", "gn", "attrs", "motion", "strips", "ls", "audio", "capabilities",
         "pcs", "blenders"}
-LOOK_SUB = {"app": {"list"}, "feature": {"list", "show"}, "comfy": {"status", "models", "nodes", "workflows"}, "project": {"list"}, "session": {"start"}}
+LOOK_SUB = {"freecad": {"status", "inspect", "shot"}, "app": {"list"}, "feature": {"list", "show"}, "comfy": {"status", "models", "nodes", "workflows"}, "project": {"list"}, "session": {"start"}}
 NEVER = {"mcp": "this is it", "pair": "this computer is connected already", "xfer": "use it from a terminal"}
 STATELESS = "2026-07-28"        # this one has no `initialize`: every message stands alone
 TEXT_MAX, IMAGES_MAX, IMAGE_MAX = 60000, 8, 4_000_000
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}")
 INSTRUCTIONS = """Studiohand lets you use the programs on this person's PC: any program with a command line that they added, \
-and Blender and ComfyUI in depth. Start with studiohand_look args ["session","start"], then ["capabilities","--search","WORD"] to find a command. Look \
+and Blender, FreeCAD and ComfyUI in depth. Start with studiohand_look args ["session","start"], then ["capabilities","--search","WORD"] to find a command. Look \
 before and after every change (["shot"] returns the picture). Give every change --why. You decide when to ask the person, in \
 the chat: before deleting, overwriting or hours of rendering. Follow what they told you about asking.
 Tools: studiohand_look only reads; studiohand does everything. `args` is the command line as a list. Longer code or JSON goes \
@@ -114,7 +114,7 @@ class Server:
                                   "description": "Text files for this command, name to content; use them as @name"}}}}
         return [tool("studiohand_look", "Look with Studiohand",
                      "Look at the programs on the person's PC without changing anything: " + ", ".join(sorted(LOOK))
-                     + '; also "app list", "feature list|show", "project list", "session start", "comfy status|models|nodes|workflows". '
+                     + '; also "app list", "feature list|show", "project list", "session start", "comfy status|models|nodes|workflows", "freecad status|inspect|shot". '
                        "Pictures come back as images. --help after a command shows its options.",
                      readOnlyHint=True, openWorldHint=False),
                 tool("studiohand", "Work with Studiohand",

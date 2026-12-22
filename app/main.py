@@ -18,6 +18,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "gateway")]
 
 import agentapps  # noqa: E402
 import connect  # noqa: E402
+import freecad_bridge  # noqa: E402
 import probe  # noqa: E402
 import remote  # noqa: E402
 import setup_steps  # noqa: E402
@@ -108,6 +109,8 @@ class Api:
         def do():
             if pid in ("blender", "worker"):
                 self._setup.start()
+            elif pid == freecad_bridge.program(self._s.cfg.get("apps") or {}) and pid is not None:
+                return freecad_bridge.prepare(self._s.settings.home, ROOT)
             elif pid == "comfy":
                 got = self._pick("FOLDER")["path"]
                 if got:
@@ -197,6 +200,10 @@ def main():
     service = Service()
     os.chdir(service.settings.home)     # programs started from here would hold on to the install folder
     setup_steps.refresh_addons()
+    try:
+        freecad_bridge.refresh(service.settings.home, ROOT)
+    except OSError as exc:
+        print(f"[studiohand] FreeCAD bridge not refreshed: {exc}", file=sys.stderr)
     service.start()
     if args.headless:
         print(f"Studiohand {VERSION}: {service.settings.data['gateway_name']} is ready. Ctrl+C stops it. "
