@@ -61,8 +61,8 @@ Use `--format json` for an object without a schema. These options send OpenAI re
 
 - Supply up to 16 UTF-8 files with repeated `--input @/...`. Paths are relative to the selected project and checked against Studiohand's file rules. Use `--output NAME` for a new .txt, .md, .json or .py draft under `@/ai/workers/ID/`. Default is draft.txt. A script is only text. Review it as untrusted data and use a separate approved command for execution.
 - `--context-length`, `--max-tokens` and `--job-timeout` (seconds) can lower the configured limits. The context guard counts UTF-8 bytes conservatively against the token budget, reserving room for the response and message framing. It can reject text that would fit a particular tokenizer. Set the actual model context in Magnitude. No provider-specific context parameter is sent.
-- One job runs at a time per gateway, including while awaiting review. A busy submission returns an error. Status includes timestamped transitions. States are running, done, failed and cancelled. Cancellation closes the local HTTP request and prevents draft publication. Magnitude may keep computing after disconnect. Completed jobs retain their result.
-- Result pages contain up to 8,000 characters. Pass `--offset` with next_offset when present. History lists the 30 most recently updated jobs. Job metadata, event logs and completed text persist under `worker-history` in the protected settings directory, scoped by project path. Deleting a draft does not delete this copy. Prompts and input contents are excluded from these records. Interrupted jobs become failed on next lookup.
+- Jobs run serially per gateway, including while awaiting review. Additional submissions are durably queued (up to 64). Status includes timestamped transitions. States are running, done, failed and cancelled. Cancellation closes the local HTTP request and prevents draft publication. Magnitude may keep computing after disconnect. Completed jobs retain their result.
+- Result pages contain up to 8,000 characters. Pass `--offset` with next_offset when present. History lists the 30 most recently updated jobs. Job metadata, event logs and completed text persist under `worker-history` in the protected settings directory, scoped by project path. Deleting a draft does not delete this copy. Active/queued jobs retain private checkpoint snapshots of prompt and input data. Safe inference checkpoints and queued jobs recover at startup; ambiguous tool dispatch is not replayed.
 - List, history, status and result use tier A. Submit and cancel use tier C. The gateway's pause and approval controls apply to incoming commands and delegated software actions.
 
 ## Delegate actual software work
@@ -177,8 +177,7 @@ A cancellation prevents the worker from starting another action and stops an
 active inference where possible. It does not undo an already running software
 command. The transcript retains its result if it finishes after cancellation.
 A launched background render or program job uses its own existing Studiohand
-cancel command. After gateway restart unfinished worker jobs become failed on
-next lookup. No pending action is replayed automatically.
+cancel command. After gateway restart queued and safe inference checkpoints recover. Ambiguous pending operations are not replayed.
 
 ## Verify
 
@@ -194,3 +193,64 @@ To verify iterative delegated tool calls, including the actual execution of
 FFmpeg and the approval/resumption round trip, supply `--ffmpeg PATH` to
 the live smoke test. It delegates the creation of a tiny synthetic PNG and a read-only temporary
 project folder check, then verifies the PNG. No existing projects are edited.
+
+## Reliable unattended CAD jobs
+
+`worker submit --cad` is the **bounded engineering worker**: the model chooses a CSG plan, not Python. Studiohand compiles only known box/cylinder/cone and fuse/cut/common operations into a trusted FreeCADCmd script; no live GUI document, arbitrary command, import, model-chosen path, or file overwrite is exposed to the model. Register `FreeCADCmd` in Programs and allow its scripts. The existing owner tier, folder, program and pause controls remain authoritative. Other jobs can still use existing supervised grants, including reviewed scripts. This is not a general unrestricted agent sandbox.
+
+Example (all units millimetres), with task-specific checks chosen by the senior:
+
+```json
+{
+  "parts": ["Result"],
+  "probes": [{"id":"Check_Bore","op":"cylinder","radius":1.5,"height":7,"at":[0,0,-1]}],
+  "checks": [
+    {"op":"bounds","id":"Result","size":[12,12,5],"tol":0.05},
+    {"op":"volume","id":"Result","min":530.13,"max":530.16},
+    {"op":"empty","a":"Result","b":"Check_Bore"}
+  ]
+}
+```
+
+```sh
+studiohand worker submit --project rover-tests --model MODEL --cad --accept @checks.json \
+  --prompt "Design a 12 mm OD, 3 mm bore, 5 mm thick axle spacer, axis Z at the origin. Final part ID Result." \
+  --max-steps 4 --why "Build and verify spacer"
+```
+
+The compiler requires valid single positive-volume solids and non-interfering delivered parts. It checks model-provided checks plus immutable senior acceptance criteria, saves, reopens and rechecks the native FCStd, then validates the ZIP/BREP and reports a SHA-256 digest, measured dimensions and volumes. `worker result ID` exposes `cad_artifact` with the exact project-relative path. The artifact is the verified native file, not the text report. Failed attempts are isolated in unique directories for diagnostics; never treat an unvalidated candidate as a delivery. Native features are editable BREP objects, not constrained sketch-based parametric history. A geometry pass is not manufacturing or engineering safety certification.
+
+### Owner-authorized scope
+
+By default the usual Studiohand app approval rules govern both the submission and execution. On a PC where the owner normally asks for approvals, the owner may **locally** create `%APPDATA%/Studiohand/worker-policy.json` (or the corresponding settings directory on Unix, regular file mode 600). This policy only recognizes the trusted CAD compiler. It is never writable through MCP worker commands and cannot enable a disabled tier or program, extend paths, authorize arbitrary Python, override Pause, or circumvent external MCP/client approvals.
+
+```json
+{
+  "workspace": "C:/Users/Owner/Documents/Studiohand",
+  "projects": {
+    "rover-tests": {
+      "capability": "bounded_cad",
+      "models": ["EXACT_MODEL_ID"],
+      "expires_unix": 1798000000,
+      "max_timeout": 14400,
+      "max_steps": 12
+    }
+  }
+}
+```
+
+Replace the expiry with a future Unix timestamp and use the actual workspace and exact model ID. Deleting or expiring the policy returns future requests to normal app approval; disable the program/tier or Pause to stop work. Do not install this file for the owner from an agent. A general tool grant is not a local owner policy.
+
+### Compatibility, retries and multi-hour work
+
+The default `structured_fallback` is `"prompt"`: when the provider explicitly rejects a structured-output parameter, retry with the JSON protocol in the prompt and validate the returned JSON. `"strict"` never downgrades the provider request. JSON-schema fallback provides a JSON object and schema instructions, not guaranteed server-side schema enforcement. CAD performs its own independent strict type/shape checks. Model-specific capability observations and discovery metadata appear in `worker list`. A model can advertise `response_format` yet reject it for this inference implementation. Use a `models` object in worker.json for per-ID `tool_json_mode`, `reasoning_effort`, `structured_fallback`, smaller context/generation/time limits. E.g. `"models":{"EXACT_MODEL_ID":{"tool_json_mode":false,"reasoning_effort":"none"}}`.
+
+Set `"timeout":14400`, `"context_length":65536`, `"max_tokens":4096`, `"request_timeout":600`, `"retries":4`, `"retry_delay":3` as appropriate to the host/model. Request-level retries are limited to transient connection/HTTP failures and exponentially delayed; structured negotiation does not retry arbitrary 400s. One serial queue avoids Studiohand-driven concurrent model switching. External applications can still contend for the same inference engine; Studiohand does not terminate their model loads. Queue wait does not count against a job's execution timeout. Older tool observations are compacted to preserve prompt, inputs and recent actions; increase context for larger plans. A token-limited action does not execute.
+
+Jobs persist queued state, tool transcript, inference checkpoints and private prompt/input snapshots in the owner settings directory. Snapshots are removed at normal terminal completion. On gateway restart, queued and safely checkpointed inference jobs recover; an already verified CAD delivery or checkpointed final report can be reconciled; other ambiguous in-flight mutations and interrupted senior reviews fail with a recovery diagnostic instead of replaying work. Cancel queued work instantly, or cancel an in-progress request/subprocess. Canceled/in-flight operations can leave attempts; verify before retry. A provider may continue processing after its HTTP connection is closed.
+
+Approval troubleshooting: an HTTP/provider failure has a worker job receipt and provider diagnostic. A local Studiohand window timeout is tagged `studiohand_approval`; senior review timeouts occur after a job reaches `waiting_review`. If an external MCP automatic review times out **before** submission reaches the gateway, there is no job receipt and no inference to retry. Check project activity as well as worker history; a lost reply alone is not proof that nothing executed. Studiohand cannot override client/platform approval policy. Senior rejections now include their why/revision feedback in the worker observation; denied owner permissions remain final.
+
+### Automated acceptance
+
+Run `python tests/test_worker_cad.py` with FreeCADCmd installed (on Linux or Windows). The suite checks real native solid generation, analytical volume, bore clearance, reopening on disk and failed-check rejection, plus declarative-plan validation. `python tests/test_llm_worker.py` exercises compatibility fallback, error redaction, queue order/recovery and senior feedback. Run the full repository test suite before rollout. See `scripts/accept_worker_cad.py` for five independently measured assignments.
