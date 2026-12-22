@@ -41,6 +41,20 @@ class TelemetryTests(unittest.TestCase):
         self.assertFalse(snap["request_active"])
         self.assertIsNotNone(snap["ttft_s"])
 
+    def test_public_summary_stream(self):
+        self.t.begin(True)
+        self.t.delta(reasoning="private fixture")
+        self.assertEqual(self.t.snapshot()["public_summary"], "")
+        self.t.delta('{"summary":"Inspecting the cabin')
+        self.assertEqual(self.t.snapshot()["public_summary"], "Inspecting the cabin")
+        self.t.delta(r' and \"glazing\"","tool":"edit_scene","arguments":{"code":"secret fixture"}}')
+        self.assertEqual(self.t.snapshot()["public_summary"], 'Inspecting the cabin and "glazing"')
+        self.assertNotIn("private fixture", json.dumps(self.t.snapshot()))
+        self.assertNotIn("secret fixture", json.dumps(self.t.snapshot()))
+        self.t.begin(True)
+        self.t.delta('{"tool":"exec","arguments":{"summary":"not public"}}')
+        self.assertEqual(self.t.snapshot()["public_summary"], "")
+
     def test_non_stream(self):
         self.t.begin(True)
         self.t.non_stream()
