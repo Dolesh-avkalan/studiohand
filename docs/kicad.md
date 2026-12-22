@@ -15,8 +15,9 @@ KiCad 11 changes API coverage but this adapter is targeted and tested against Ki
 3. In Studiohand **Programs**, add KiCad PCB Editor, usually
    `C:\Program Files\KiCad\10.0\bin\pcbnew.exe`. Name it `pcbnew`. Studiohand discovers
    the sibling `kicad-cli.exe` automatically. Adding the CLI itself also works for saved-file jobs.
-4. Open a PCB in KiCad. In PCB Editor open **Preferences → Plugins → Enable IPC API** (enable the
-   API server), restart the PCB Editor if necessary. Leave one PCB Editor connected.
+4. Open or save a named PCB in KiCad. In PCB Editor open **Preferences → Plugins → Enable IPC API** (enable the
+   API server), restart the PCB Editor if necessary. On Windows restore the intended PCB
+   Editor and minimize any other PCB Editor windows.
 5. Studiohand shows live connection status. For custom agent Python scripts, enable
    **Allow scripts** on the PCB Editor program row and confirm. The typed PCB tools don't
    need full Python permission.
@@ -25,6 +26,24 @@ The IPC API runs on KiCad's local named pipe (Windows) or local socket (Linux/ma
 No network service, credentials or extra plugin installation is needed. An off or busy
 editor can refuse a command; inspect the current board before retrying. Never close or
 discard an existing board to make the API connect.
+
+### Windows editor selection
+
+Studiohand checks the actual Windows PCB Editor titles and process IDs before connecting.
+It selects the foreground PCB Editor, or the only restored PCB Editor if another app
+(such as chat) is in the foreground. It tries the selected process's official
+`api-PID.sock` endpoint first and accepts the default endpoint only when the reported
+board name matches the chosen window unambiguously. The status response lists detected
+PCB Editor windows, the selected window and endpoint type. If the visible editor is untitled,
+all editors are minimized, multiple restored editors are ambiguous, or the IPC reports a
+different PCB, live commands refuse rather than touching the wrong board. Open/save a named
+board in the intended window and minimize other editors. English PCB Editor window titles
+are currently required for Windows verification. Saved-file CLI jobs are unchanged.
+
+Some KiCad 10 Windows builds share the default named pipe across instances. If the
+selected editor has no distinct reachable endpoint, save your work and manually close
+other editors, then restart the intended editor. Studiohand never closes or switches
+your documents automatically. Run `kicad status` after switching boards before editing.
 
 ## Agent commands
 

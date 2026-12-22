@@ -355,7 +355,7 @@ Don't edit by hand: change the registry and regenerate (tests/test_capabilities.
 
 ### kicad
 
-- `status`: live KiCad IPC version, board name, board_id and CLI availability
+- `status`: live KiCad IPC version, board name, board_id, CLI availability and verified Windows editor/window selection
 - `inspect`: page footprints (with --ref for pads), nets, tracks, vias, shapes, zones or selection
 - `--kind KIND / --limit / --offset`: bounded inspection paging
 - `shot --board-id ID [--out PATH]`: 3D PNG of an ephemeral live-board snapshot, not the GUI viewport
