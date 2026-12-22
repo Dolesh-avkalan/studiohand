@@ -25,6 +25,7 @@ for _p in (str(ROOT), str(ROOT / "client"), str(ROOT / "gateway")):
 
 import gateway as gw  # noqa: E402
 import features
+import freecad_bridge
 import probe  # noqa: E402
 import relay_crypto as rc  # noqa: E402
 import remote  # noqa: E402
@@ -48,6 +49,8 @@ WORDS = {
     "put": "write a file", "rm": "move files to the trash folder", "mixdown": "write an audio file",
     "folder": "make the project's folders", "app": "open or close a program",
     "feature_save": "save a feature of a program", "job": "run a script on this PC",
+    "freecad_edit": "change the live FreeCAD document",
+    "freecad_file": "open, save or export a FreeCAD document",
     "comfy_edit": "change ComfyUI", "comfy_run": "run a ComfyUI workflow",
     "comfy_download": "download a model file",
 }
@@ -144,7 +147,9 @@ class Service:
             "jobs_dir": str(jobs_home(self.settings)), "job_python": self._job_python(exe),
             "hf_token": d.get("hf_token"), "civitai_token": d.get("civitai_token"),
             "_config_dir": str(self.settings.home), "_config_path": str(self.settings.path),
-            "_workspace": self.workspace, "_approve": self.ask,
+            "_workspace": self.workspace, "_approve": self.ask, "_paused": lambda: self.paused,
+            "_freecad_access": lambda: {"apps": self.settings.data["programs"],
+                                        "app_scripts": self.settings.data.get("script_programs") or []},
         }
 
     @staticmethod
@@ -463,7 +468,25 @@ class Service:
         else:
             out.append({"id": "comfy", "name": "ComfyUI", "kind": "comfy", "state": "offline",
                         "detail": "Connects by itself when you open it", "actions": ["install"]})
+        freecad = freecad_bridge.program(c["apps"])
         for name, exe in c["apps"].items():
+            if name == freecad:
+                state, info = freecad_bridge.state(self.settings.home)
+                there = os.path.isfile(exe)
+                on = there and gw._image_running(gw._app_image(exe))
+                doc = info.get("document") or {}
+                if state == "listening":
+                    detail = doc.get("label", "No document open") + " · Live bridge connected"
+                    actions = ["install"]
+                elif state == "busy":
+                    detail, actions = "FreeCAD is working", []
+                else:
+                    detail = "Install add-on to connect the live window" if there else "Program file not found"
+                    actions = ["install"] + (["start"] if there and not on else [])
+                out.append({"id": name, "name": "FreeCAD", "kind": "app", "bridge": "freecad",
+                            "state": state, "detail": detail, "actions": actions,
+                            "scripts": name in c["app_scripts"], "features": self._feature_count(name)})
+                continue
             there, tool = os.path.isfile(exe), name in probe.NO_WINDOW or name in c["app_console"]
             on = there and not tool and gw._image_running(gw._app_image(exe))
             out.append({"id": name, "name": probe.label(name), "kind": "app",

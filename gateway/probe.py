@@ -213,6 +213,7 @@ PROGRAMS = {
     "nuke": ["Nuke*/Nuke*.exe"],                                                            # *
     "unreal": ["Epic Games/UE_*/Engine/Binaries/Win64/UnrealEditor.exe"],
     "unreal-cmd": ["Epic Games/UE_*/Engine/Binaries/Win64/UnrealEditor-Cmd.exe"],           # *
+    "freecad": ["FreeCAD*/bin/FreeCAD.exe", "FreeCAD*/bin/freecad.exe"],
     "plasticity": ["Plasticity/Plasticity.exe"],
     "reaper": ["REAPER*/reaper.exe"],                                                       # *
     "krita": ["Krita*/bin/krita.exe"],                                                      # *
@@ -220,7 +221,7 @@ PROGRAMS = {
     "inkscape": ["Inkscape/bin/inkscape.exe"],                                              # *
     "touchdesigner": ["Derivative/TouchDesigner*/bin/TouchDesigner.exe"],
 }
-LABELS = {"aftereffects": "After Effects", "aerender": "After Effects (render)", "premiere": "Premiere Pro",
+LABELS = {"freecad": "FreeCAD", "aftereffects": "After Effects", "aerender": "After Effects (render)", "premiere": "Premiere Pro",
           "resolve": "DaVinci Resolve", "painter": "Substance Painter", "designer": "Substance Designer",
           "cinema4d": "Cinema 4D", "c4d-render": "Cinema 4D (render)", "zbrush": "ZBrush",
           "maya-render": "Maya (render)", "3dsmax": "3ds Max", "hython": "Houdini (scripts)", "ffmpeg": "FFmpeg",
