@@ -72,7 +72,11 @@ async def _call(executable, package, tool, args):
         raise ValueError("MCP SDK missing; install requirements.txt in Studiohand's environment") from e
     # Disable search URL shortening because this adapter opens pages with a
     # different MCP server. Keep search on the regular HTTP backend.
-    flags = ["--ref-url-threshold", "0", "--search-backend", "httpx"] if package.startswith("duckduckgo-mcp-server==") else []
+    flags = []
+    if package.startswith("duckduckgo-mcp-server=="):
+        flags = ["--ref-url-threshold", "0", "--search-backend", "httpx"]
+    elif package.startswith("mcp-server-fetch=="):
+        flags = ["--no-readability-js"]
     params = StdioServerParameters(command=executable, args=[package, *flags])
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as errlog:
         async with stdio_client(params, errlog=errlog) as (reader, writer):

@@ -8,14 +8,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gateway"))
 import worker_web
 
-for tool, args in [
-    ("web_search", {"query": "Blender Python API bpy mesh documentation"}),
-    ("web_fetch", {"url": "https://example.com", "start_index": 0}),
+failures = []
+for tool, args, expected in [
+    ("web_search", {"query": "Blender Python API bpy mesh documentation"}, "https://"),
+    ("web_fetch", {"url": "https://example.com", "start_index": 0}, "Example Domain"),
 ]:
-    result = worker_web.run(tool, args)
-    print(json.dumps(result, ensure_ascii=True, indent=2), flush=True)
-    if tool == "web_fetch" and "Example Domain" not in result["content"]:
-        raise SystemExit("Fetch did not return the expected page")
-    if tool == "web_search" and "http" not in result["content"]:
-        raise SystemExit("Search did not return links")
+    try:
+        result = worker_web.run(tool, args)
+        print(json.dumps(result, ensure_ascii=True, indent=2), flush=True)
+        if expected not in result["content"]:
+            raise ValueError("response did not contain expected page content or links")
+    except (OSError, ValueError) as error:
+        failures.append(tool)
+        print(f"{tool}: FAILED: {error}", file=sys.stderr, flush=True)
+if failures:
+    raise SystemExit("Public-web smoke failed: " + ", ".join(failures))
 print("Both public-web MCP servers passed.")
