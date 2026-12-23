@@ -177,5 +177,18 @@ class WorkerWebTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 worker_web._result(command,"tavily_search",{},result)
 
+    def test_smoke_accepts_live_example_body_without_heading(self):
+        import contextlib
+        import io
+        import runpy
+        results = [
+            {"result_count": 1, "content": "Blender API docs", "urls": ["https://docs.blender.org/api/current/"]},
+            {"content": "This domain is for use in documentation examples without needing permission.",
+             "urls": ["https://example.com"]},
+        ]
+        with patch.object(worker_web, "run", side_effect=results), contextlib.redirect_stdout(io.StringIO()) as output:
+            runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts" / "check_worker_web.py"))
+        self.assertIn("Both Tavily MCP tools passed.", output.getvalue())
+
 if __name__ == "__main__":
     unittest.main()
