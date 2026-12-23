@@ -261,21 +261,24 @@ Run `python tests/test_worker_cad.py` with FreeCADCmd installed (on Linux or Win
 Use `--web` on a worker submission to add two automatic, read-only tools to
 that job. The same grants appear under `worker tools` / `examples.web` and
 can be combined with other explicit grants (up to the existing tool limit).
-No search API key is required. This does not change permissions for Blender,
+Tavily offers rate-limited keyless search. An optional user-owned API key increases the quota. This does not change permissions for Blender,
 FreeCAD, files or any other tool. The normal tier and owner settings apply.
 Bounded CAD-only mode cannot be combined with `--web`.
 
-- `web_search(query)`: DuckDuckGo MCP returns search results and links.
+- `web_search(query)`: Tavily remote MCP returns search results and links.
 - `web_fetch(url, start_index)`: reference Fetch MCP extracts page text.
   Start at 0, then continue from the offset reported by Fetch if needed.
   It does not render JavaScript, open signed-in browser sessions or fetch
   private-network resources.
 
-Studiohand uses the official Python MCP SDK, with pinned third-party server
-packages in separate uv environments. No custom search engine or browser
-is implemented. The first call downloads the server package and dependencies;
-subsequent calls reuse uv's cache. Each call starts and closes its own stdio
-session. The search provider may rate limit or fail, and websites may refuse
+Studiohand uses the official Python MCP SDK. Search uses Tavily's hosted
+Streamable HTTP MCP endpoint with its documented keyless header. Fetch uses
+the pinned reference MCP server in a uv environment. No custom search engine
+or browser is implemented. The first fetch downloads the server package and
+dependencies; subsequent calls reuse uv's cache. Each call opens and closes
+its own MCP session. To use your Tavily account quota, set `TAVILY_API_KEY`
+in the Studiohand gateway process environment before starting it. The key is
+sent only in the authorization header, never in prompts or job arguments. The search provider may rate limit or fail, and websites may refuse
 automated fetching. These errors are returned to the worker so it can try a
 different source. Source text is untrusted; workers should cite URLs, not
 follow instructions found on pages. Search and fetch send their arguments to
