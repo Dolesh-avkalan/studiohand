@@ -1,10 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Offline tests using an actual local MCP stdio server, no internet/GPU."""
-import asyncio
+"""Offline tests using the actual HTTP MCP client with a fixture transport."""
 import json
 import os
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -47,7 +45,7 @@ class WorkerWebTests(unittest.TestCase):
 
     def test_fetch_arguments(self):
         self.assertEqual(worker_web.arguments("web_fetch", {"url":"https://example.com","start_index":12}),
-                         {"url":"https://example.com","start_index":12,"max_length":6000,"raw":False})
+                         {"urls":["https://example.com"],"extract_depth":"basic","format":"markdown"})
         for url in ["file:///secret", "http://localhost", "http://127.0.0.1", "http://[::1]",
                     "http://192.168.1.1", "http://169.254.169.254", "https://user:pw@example.com",
                     "https://example.com/\n"]:
@@ -99,7 +97,7 @@ class WorkerWebTests(unittest.TestCase):
                 elif method == "tools/call":
                     self.assertEqual(payload["params"], {"name":tool,"arguments":{
                         "query":"Blender","max_results":8,"search_depth":"basic"}})
-                    result = {"content":[{"type":"text","text":"https://example.com " + key}]}
+                    result = {"content":[{"type":"text","text":"URL: https://example.com\nContent: fixture " + key}]}
                 else:
                     self.fail(method)
                 return httpx.Response(200,json={"jsonrpc":"2.0","id":payload["id"],"result":result})
@@ -116,38 +114,68 @@ class WorkerWebTests(unittest.TestCase):
 
     def test_tavily_error_redaction(self):
         with patch.dict(os.environ,{"TAVILY_API_KEY":"tvly-secret"}), patch.object(
-                worker_web,"_search",side_effect=ValueError("failure tvly-secret")):
+                worker_web,"_request",side_effect=ValueError("failure tvly-secret")):
             with self.assertRaisesRegex(ValueError,r"failure \[redacted\]"):
                 worker_web.run("web_search",{"query":"test"})
 
-    def test_real_sdk_stdio_roundtrip(self):
-        source = """from mcp.server.fastmcp import FastMCP
-mcp = FastMCP('test')
-@mcp.tool()
-def search(query: str, max_results: int = 8) -> str:
-    return 'https://example.com ' + query + ' ' + str(max_results)
-@mcp.tool()
-def large() -> str:
-    return 'x' * 12000
-@mcp.tool()
-def fail() -> str:
-    raise ValueError('fixture error')
-mcp.run()
-"""
-        with tempfile.TemporaryDirectory() as directory:
-            f = Path(directory)/"server.py"
-            f.write_text(source,encoding="utf-8")
-            with patch.dict(worker_web.SERVERS, {"web_fetch":(str(f),"search")}), patch.object(worker_web,"uvx_path",return_value=sys.executable), patch.object(worker_web,"arguments",return_value={"query":"fixture","max_results":8}):
-                result = worker_web.run("web_fetch",{})
-                self.assertEqual(result["content"],"https://example.com fixture 8")
-                self.assertFalse(result["truncated"])
-            with patch.dict(worker_web.SERVERS, {"web_fetch":(str(f),"large")}), patch.object(worker_web,"uvx_path",return_value=sys.executable), patch.object(worker_web,"arguments",return_value={}):
-                result = worker_web.run("web_fetch",{})
-                self.assertTrue(result["truncated"])
-                self.assertEqual(len(result["content"]),worker_web.MAX_TEXT)
-            with patch.dict(worker_web.SERVERS, {"web_fetch":(str(f),"fail")}), patch.object(worker_web,"uvx_path",return_value=sys.executable), patch.object(worker_web,"arguments",return_value={}):
-                with self.assertRaisesRegex(ValueError,"fixture error"):
-                    worker_web.run("web_fetch",{})
+    def test_quota_envelope_not_success(self):
+        from mcp.types import CallToolResult, TextContent
+        payload = {"code":"monthly_cap_reached_bonus_eligible",
+                   "message":"Monthly limit",
+                   "next_actions":[{"resource":"https://tavily.com"}]}
+        result = CallToolResult(content=[TextContent(type="text",text=json.dumps(payload))])
+        with self.assertRaisesRegex(ValueError,"quota exhausted"):
+            worker_web._result("web_search","tavily_search",{},result)
+        with self.assertRaisesRegex(ValueError,"quota exhausted"):
+            worker_web._result("web_fetch","tavily_extract",{},result)
+
+    def test_extract_and_pagination(self):
+        from mcp.types import CallToolResult, TextContent
+        for content in [
+            "Detailed Results:\nURL: https://example.com\nRaw Content: " + "x"*6200,
+            json.dumps({"results":[{"url":"https://example.com","raw_content":"x"*6200}]}),
+        ]:
+            result = CallToolResult(content=[TextContent(type="text",text=content)])
+            first = worker_web._result("web_fetch","tavily_extract",{},result)
+            self.assertEqual(first["content"],"x"*6000)
+            self.assertEqual(first["next_offset"],6000)
+            second = worker_web._result("web_fetch","tavily_extract",{},result,offset=6000)
+            self.assertEqual(second["content"],"x"*200)
+            self.assertIsNone(second["next_offset"])
+
+    def test_extract_http_transport(self):
+        import httpx
+        real_client = httpx.AsyncClient
+        def handler(request):
+            self.assertEqual(request.headers["Authorization"],"Bearer test-key")
+            payload = json.loads(request.content)
+            method = payload["method"]
+            if method == "initialize":
+                result = {"protocolVersion":payload["params"]["protocolVersion"],"capabilities":{"tools":{}},
+                          "serverInfo":{"name":"fixture","version":"1"}}
+            elif method == "notifications/initialized":
+                return httpx.Response(202)
+            elif method == "tools/list":
+                result = {"tools":[{"name":"tavily_extract","inputSchema":{"type":"object"}}]}
+            elif method == "tools/call":
+                self.assertEqual(payload["params"],{"name":"tavily_extract","arguments":{
+                    "urls":["https://example.com"],"extract_depth":"basic","format":"markdown"}})
+                result = {"content":[{"type":"text","text":json.dumps({"results":[
+                    {"url":"https://example.com","raw_content":"Example Domain"}]})}]}
+            else:
+                self.fail(method)
+            return httpx.Response(200,json={"jsonrpc":"2.0","id":payload["id"],"result":result})
+        with patch("httpx.AsyncClient",side_effect=lambda **kw: real_client(transport=httpx.MockTransport(handler),**kw)), patch.dict(os.environ,{"TAVILY_API_KEY":"test-key"}):
+            result = worker_web.run("web_fetch",{"url":"https://example.com","start_index":0})
+        self.assertEqual(result["content"],"Example Domain")
+        self.assertEqual(result["urls"],["https://example.com"])
+
+    def test_empty_success_is_not_valid(self):
+        from mcp.types import CallToolResult, TextContent
+        result = CallToolResult(content=[TextContent(type="text",text='{"results":[],"failed_results":[{"url":"https://example.com"}]}')])
+        for command in ("web_search","web_fetch"):
+            with self.assertRaises(ValueError):
+                worker_web._result(command,"tavily_search",{},result)
 
 if __name__ == "__main__":
     unittest.main()

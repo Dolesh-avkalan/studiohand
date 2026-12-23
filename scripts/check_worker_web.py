@@ -16,11 +16,11 @@ for tool, args, expected in [
     try:
         result = worker_web.run(tool, args)
         print(json.dumps(result, ensure_ascii=True, indent=2), flush=True)
-        if expected not in result["content"]:
+        if (tool == "web_search" and not result.get("result_count")) or (tool == "web_fetch" and expected not in result["content"]):
             raise ValueError("response did not contain expected page content or links")
     except (OSError, ValueError) as error:
         failures.append(tool)
         print(f"{tool}: FAILED: {error}", file=sys.stderr, flush=True)
 if failures:
     raise SystemExit("Public-web smoke failed: " + ", ".join(failures))
-print("Both public-web MCP servers passed.")
+print("Both Tavily MCP tools passed.")
