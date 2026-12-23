@@ -1956,7 +1956,9 @@ def _handle(cfg, cmd, cmd_id):
     if ctype in ("web_search", "web_fetch"):
         try:
             import worker_web
-            res = worker_web.run(ctype, payload)
+            # Worker actions include gateway audit metadata. Preserve it in
+            # the receipt/log, but pass only tool arguments to the adapter.
+            res = worker_web.run(ctype, {k: v for k, v in payload.items() if k != "why"})
         except (ValueError, OSError) as e:
             return {**base, "status": "error", "error": str(e)}, tier
         return {**base, "status": "ok", "result": res,

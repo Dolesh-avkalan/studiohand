@@ -70,6 +70,24 @@ class WorkerWebTests(unittest.TestCase):
             call.assert_not_called()
         self.assertIn("web_search", gateway.NO_LOCK)
 
+    def test_worker_audit_metadata_reaches_gateway_not_provider(self):
+        cfg = {"addon_port":9890,"allow_tiers":["A"]}
+        cases = [
+            ("web_search", {"query":"Blender"}, {"query":"Blender","max_results":8,"search_depth":"basic"}, 0),
+            ("web_fetch", {"url":"https://example.com","start_index":17},
+             {"urls":["https://example.com"],"extract_depth":"basic","format":"markdown"}, 17),
+        ]
+        for command, payload, expected, offset in cases:
+            cmd = {"type":command,"project":"test","payload":{**payload,"why":"Local worker research"}}
+            with patch.dict(os.environ, {"TAVILY_API_KEY":""}), patch.object(
+                    worker_web,"_request",return_value={"content":"fixture"}) as request:
+                result, tier = gateway.handle(cfg,cmd,"test")
+                self.assertEqual((result["status"],tier),("ok","A"))
+                request.assert_awaited_once_with(command,expected,"",offset)
+            cmd["payload"]["unexpected"] = "not an allowed argument"
+            result, _ = gateway.handle(cfg,cmd,"test")
+            self.assertEqual(result["status"],"error")
+
     def test_tavily_http_transport(self):
         import httpx
         methods = []
