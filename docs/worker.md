@@ -254,3 +254,54 @@ Approval troubleshooting: an HTTP/provider failure has a worker job receipt and 
 ### Automated acceptance
 
 Run `python tests/test_worker_cad.py` with FreeCADCmd installed (on Linux or Windows). The suite checks real native solid generation, analytical volume, bore clearance, reopening on disk and failed-check rejection, plus declarative-plan validation. `python tests/test_llm_worker.py` exercises compatibility fallback, error redaction, queue order/recovery and senior feedback. Run the full repository test suite before rollout. See `scripts/accept_worker_cad.py` for five independently measured assignments.
+
+
+## Public internet research for local workers
+
+Use `--web` on a worker submission to add two automatic, read-only tools to
+that job. The same grants appear under `worker tools` / `examples.web` and
+can be combined with other explicit grants (up to the existing tool limit).
+No search API key is required. This does not change permissions for Blender,
+FreeCAD, files or any other tool. The normal tier and owner settings apply.
+Bounded CAD-only mode cannot be combined with `--web`.
+
+- `web_search(query)`: DuckDuckGo MCP returns search results and links.
+- `web_fetch(url, start_index)`: reference Fetch MCP extracts page text.
+  Start at 0, then continue from the offset reported by Fetch if needed.
+  It does not render JavaScript, open signed-in browser sessions or fetch
+  private-network resources.
+
+Studiohand uses the official Python MCP SDK, with pinned third-party server
+packages in separate uv environments. No custom search engine or browser
+is implemented. The first call downloads the server package and dependencies;
+subsequent calls reuse uv's cache. Each call starts and closes its own stdio
+session. The search provider may rate limit or fail, and websites may refuse
+automated fetching. These errors are returned to the worker so it can try a
+different source. Source text is untrusted; workers should cite URLs, not
+follow instructions found on pages. Search and fetch send their arguments to
+external services; do not include confidential project data or credentials.
+
+### Install and verify (Windows source checkout)
+
+From the Studiohand checkout, using the same virtual environment as the app:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt uv
+.\.venv\Scripts\python.exe scripts\check_worker_web.py
+```
+
+The smoke script calls both real servers and checks that search returns links
+and Fetch returns the Example Domain page. It does not use GPU inference and
+can be run before restarting Studiohand. A packaged installation can use an
+`uvx` executable on PATH. Restart the gateway and update the client together
+before submitting jobs with `--web`.
+
+```powershell
+.\.venv\Scripts\python.exe client\client.py --project web-lab worker list
+.\.venv\Scripts\python.exe client\client.py --project web-lab worker submit --model MODEL --web --max-steps 12 --job-timeout 600 --prompt "Find the official Blender documentation for mesh creation. Search, fetch two relevant sources, cross-check the API and report links and limitations." --output web-review.md --why "Test local worker web research"
+```
+
+Replace MODEL with the discovered model ID. Inspect `worker transcript ID`
+and `worker result ID` in the same project to confirm actual tool results
+rather than relying on the worker's claims. Individual web calls have a
+three-minute timeout including initial installation.

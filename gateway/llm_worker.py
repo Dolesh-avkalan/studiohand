@@ -839,7 +839,8 @@ def dispatch(gw, cfg, command, project, p, request_id=None):
     if command == "worker_submit":
         opts = settings(home)
         body = prepare(gw, cfg, project, opts, p)
-        grants = worker_tools.validate(p["tools"], gw.tiers) if "tools" in p else None
+        requested = worker_tools.with_web(p.get("tools", []), p.get("web", False))
+        grants = worker_tools.validate(requested, gw.tiers) if "tools" in p or p.get("web") else None
         if grants and any(g.get("vision") for g in grants.values()):
             metadata = COMPAT.get((opts["url"].geturl(), body["model"]), {}).get("metadata", {})
             if not metadata:
@@ -932,3 +933,4 @@ def dispatch(gw, cfg, command, project, p, request_id=None):
         if command == "worker_result" and text is not None:
             return page(job, text, p)
         return job
+

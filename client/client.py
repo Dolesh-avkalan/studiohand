@@ -1270,7 +1270,9 @@ def worker_payload(args):
             p.update(tools=json.loads(inline(args.tools)))
         if args.accept:
             p["acceptance"] = json.loads(inline(args.accept))
-        if args.tools or args.cad:
+        if getattr(args, "web", False):
+            p["web"] = True
+        if args.tools or args.cad or getattr(args, "web", False):
             p.update(max_steps=args.max_steps)
     return {k: v for k, v in p.items() if v is not None}
 
@@ -1868,6 +1870,7 @@ def build_parser():
     p.add_argument("--schema")
     p.add_argument("--reasoning-effort", choices=("none", "minimal", "low", "medium", "high", "xhigh", "max"))
     p.add_argument("--tools", help="JSON grants or @FILE")
+    p.add_argument("--web", action="store_true", help="grant public web search and page fetch to this worker")
     p.add_argument("--cad", action="store_true", help="bounded unattended CAD modeling with native file acceptance")
     p.add_argument("--accept", help="senior-specified CAD acceptance checks JSON or @FILE")
     p.add_argument("--max-steps", type=int)
@@ -2108,3 +2111,4 @@ def _attach_hints(resp, hints):
 
 if __name__ == "__main__":
     main()
+

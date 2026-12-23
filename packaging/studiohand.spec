@@ -11,7 +11,7 @@ datas = [(p("app", "ui"), "app/ui"), (p("addon", "studiohand_addon.py"), "addon"
 paths = [root, p("gateway"), p("client")]
 skip = ["numpy", "PIL", "tkinter", "unittest", "pytest", "IPython"]
 app = Analysis([p("app", "main.py")], pathex=paths, datas=datas, excludes=skip,
-               hiddenimports=["llm_worker", "worker_tools", "worker_cad", "worker_policy", "comfy_adapter", "omniverse_adapter", "freecad_bridge", "kicad_adapter", "websocket"] + collect_submodules("kipy"),
+               hiddenimports=["llm_worker", "worker_tools", "worker_web", "worker_cad", "worker_policy", "comfy_adapter", "omniverse_adapter", "freecad_bridge", "kicad_adapter", "websocket"] + collect_submodules("kipy"),
                binaries=collect_dynamic_libs("pynng"))
 cli = Analysis([p("client", "client.py")], pathex=paths, excludes=skip + ["webview"], hiddenimports=["relay_crypto"])
 icon, version = p("packaging", "studiohand.ico"), os.environ.get("STUDIOHAND_VERSION_FILE")
@@ -23,3 +23,4 @@ cli_exe = EXE(PYZ(cli.pure), cli.scripts, exclude_binaries=True, name="studiohan
 mcp_exe = EXE(PYZ(cli.pure), cli.scripts, exclude_binaries=True, name="studiohand-mcp", console=False, upx=False,
               icon=icon, version=version)
 COLLECT(app_exe, app.binaries, app.datas, cli_exe, mcp_exe, cli.binaries, cli.datas, name="Studiohand", upx=False)
+
