@@ -114,6 +114,7 @@ TIERS = {
     "worker_list": "A", "worker_history": "A", "worker_status": "A", "worker_result": "A",
     "worker_submit": "C", "worker_cancel": "C", "worker_approve": "C", "worker_reject": "C",
     "worker_tools": "A", "worker_transcript": "A",
+    "web_search": "A", "web_fetch": "A",
     "job_status": "A",                # state / log / list of jobs (read-only)
     "feature": "A",                   # read the saved features of programs
     "feature_save": "B",              # save or remove one (runs nothing)
@@ -1859,7 +1860,7 @@ _COMFY = {}
 # approval happens outside this lock, so the window and status stay responsive.
 _RUN_LOCK = threading.RLock()
 WORKER_READ = {"worker_list", "worker_history", "worker_status", "worker_result", "worker_tools", "worker_transcript"}
-NO_LOCK = {*WORKER_READ, "worker_cancel", "worker_approve", "worker_reject", "job_status", "blenders", "project_read", "project_list"}
+NO_LOCK = {*WORKER_READ, "web_search", "web_fetch", "worker_cancel", "worker_approve", "worker_reject", "job_status", "blenders", "project_read", "project_list"}
 
 
 def worker_helpers():
@@ -1952,6 +1953,14 @@ def _handle(cfg, cmd, cmd_id):
             return {**base, "status": "error", "error": str(e)}, tier
 
     # gateway-local commands (never reach Blender)
+    if ctype in ("web_search", "web_fetch"):
+        try:
+            import worker_web
+            res = worker_web.run(ctype, payload)
+        except (ValueError, OSError) as e:
+            return {**base, "status": "error", "error": str(e)}, tier
+        return {**base, "status": "ok", "result": res,
+                "elapsed_ms": int((time.time() - started) * 1000)}, tier
     if ctype == "folder":
         try:
             d = managed_dir(cfg, proj)
@@ -2296,3 +2305,4 @@ def _handle(cfg, cmd, cmd_id):
 
 
 GATEWAY_VERSION = "0.8.0"
+
