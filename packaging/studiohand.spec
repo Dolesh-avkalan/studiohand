@@ -9,9 +9,9 @@ datas = [(p("app", "ui"), "app/ui"), (p("addon", "studiohand_addon.py"), "addon"
          *[(p("cloudflare", f), os.path.join("cloudflare", os.path.dirname(f))) for f in (
              "relay_server_cf.js", "wrangler.toml", "public/kit.zip", "tools/package.json", "tools/package-lock.json")], (p("LICENSE"), ".")]
 paths = [root, p("gateway"), p("client")]
-skip = ["numpy", "PIL", "tkinter", "unittest", "pytest", "IPython"]
+skip = ["numpy", "tkinter", "unittest", "pytest", "IPython"]
 app = Analysis([p("app", "main.py")], pathex=paths, datas=datas, excludes=skip,
-               hiddenimports=["llm_worker", "worker_tools", "worker_web", "worker_cad", "worker_policy", "comfy_adapter", "omniverse_adapter", "freecad_bridge", "kicad_adapter", "websocket"] + collect_submodules("kipy"),
+               hiddenimports=["llm_worker", "worker_tools", "worker_web", "worker_image", "worker_cad", "worker_policy", "comfy_adapter", "omniverse_adapter", "freecad_bridge", "kicad_adapter", "websocket"] + collect_submodules("kipy"),
                binaries=collect_dynamic_libs("pynng"))
 cli = Analysis([p("client", "client.py")], pathex=paths, excludes=skip + ["webview"], hiddenimports=["relay_crypto"])
 icon, version = p("packaging", "studiohand.ico"), os.environ.get("STUDIOHAND_VERSION_FILE")

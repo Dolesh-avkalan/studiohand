@@ -32,7 +32,17 @@ WEB_GRANTS = [
                     "start_index": {"description": "Integer character offset, 0 on the first read. Continue using next_offset; stop if null."}}},
 ]
 
+IMAGE_GRANTS = [
+    {"name":"find_reference_images","command":"web_image_search","mode":"auto",
+     "description":"Search public web reference photographs; returns direct image URLs.",
+     "parameters":{"query":{"description":"Reference image search query"}}},
+    {"name":"view_reference_image","command":"web_image","mode":"auto","vision":True,
+     "description":"Fetch and view actual pixels of a public reference photograph.",
+     "parameters":{"url":{"description":"Direct image URL from image search"}}},
+]
+
 EXAMPLES = {
+    "web_images": IMAGE_GRANTS,
     "web": WEB_GRANTS,
     "blender": [
         {"name": "inspect_scene", "command": "inspect", "description": "Inspect current Blender scene",
@@ -79,10 +89,10 @@ def validate(grants, tiers):
                 or not isinstance(params, dict)):
             raise ValueError("invalid worker tool name, command, description or mode")
         # A visual observation is an explicit grant for a Blender scene preview only.
-        if type(vision) is not bool or (vision and (command != "shot" or
+        if type(vision) is not bool or (vision and command != "web_image" and (command != "shot" or
                 payload.get("mode") not in ("render", "viewport", "opengl") or
                 "mode" in params or "full" in params or payload.get("full"))):
-            raise ValueError("vision requires a fixed Blender scene shot (render, viewport or opengl)")
+            raise ValueError("vision requires an explicit public reference image or fixed Blender scene shot")
         for key in [*payload, *params]:
             if not isinstance(key, str) or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{0,63}", key):
                 raise ValueError("tool payload fields cannot change gateway routing or private options")
@@ -93,7 +103,8 @@ def validate(grants, tiers):
                     or not isinstance(spec.get("description"), str)
                     or ("enum" in spec and (not isinstance(spec["enum"], list) or not spec["enum"]))
                     or (mode == "auto" and "enum" not in spec and not ((command == "exec" and key == "code") or
-                         (command == "web_search" and key == "query") or
+                         (command in {"web_search", "web_image_search"} and key == "query") or
+                         (command == "web_image" and key == "url") or
                          (command == "web_fetch" and key in {"url", "start_index"})))):
                 raise ValueError(f"invalid parameter {key}: auto requires a finite enum")
         if mode == "auto" and command == "exec" and "code" not in params and "code" not in payload:
@@ -126,7 +137,7 @@ def instruction(grants):
     # No API-specific function calling support needed. Disclose parameter
     # descriptions, not fixed data, which may contain the senior agent's code.
     tools = [{"name": g["name"], "description": g["description"], "arguments": g["parameters"],
-              **({"returns": "Actual screenshot pixels when available; inspect before refining."} if g.get("vision") else {})}
+              **({"returns": "Actual image pixels when available; inspect before refining."} if g.get("vision") else {})}
              for g in grants.values()]
     return (
         "You are a delegated Studiohand software worker. Complete the senior agent's task using "
@@ -188,7 +199,7 @@ def bounded_result(response, limit=16000):
     return text if len(text) <= limit else text[:limit] + "\n[truncated; inspect or request a smaller result]"
 
 
-# Bounded inline vision transport. Only gateway-generated PNG scene shots are eligible.
+# Bounded inline vision transport for gateway-produced PNG scene and reference images.
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
 MAX_IMAGE_DIM = 1280
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"

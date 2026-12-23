@@ -17,13 +17,13 @@ MAX_TEXT = 10000
 
 
 def arguments(command, payload):
-    if command == "web_search":
+    if command in ("web_search", "web_image_search"):
         if set(payload) != {"query"}:
             raise ValueError("web_search requires query")
         query = payload["query"]
         if not isinstance(query, str) or not query.strip() or len(query) > 2000:
             raise ValueError("query must be nonempty text of at most 2000 characters")
-        return {"query": query, "max_results": 8, "search_depth": "basic"}
+        return {"query": query, "max_results": 8, "search_depth": "basic", **({"include_images": True} if command == "web_image_search" else {})}
     if command == "web_fetch":
         if set(payload) != {"url", "start_index"}:
             raise ValueError("web_fetch requires url and start_index")
@@ -54,7 +54,7 @@ def _result(command, tool, args, result, offset=0, secret=""):
     # Parse the provider envelope before looking for URLs, never follow its
     # suggested payment, signup or questionnaire actions.
     data = getattr(result, "structuredContent", None)
-    if not isinstance(data, dict) or not ({"results", "code", "error", "next_actions"} & data.keys()):
+    if not isinstance(data, dict) or not ({"results", "images", "code", "error", "next_actions"} & data.keys()):
         try:
             data = json.loads(content)
         except ValueError:
@@ -66,6 +66,19 @@ def _result(command, tool, args, result, offset=0, secret=""):
         raise ValueError("Tavily returned a provider error; check the account or try another source")
     if result.isError:
         raise ValueError((content or "MCP server reported an error")[:2000])
+    if command == "web_image_search":
+        if isinstance(data, dict):
+            images = data.get("images", [])
+            image_urls = [i.get("url") if isinstance(i,dict) else i for i in images] if isinstance(images,list) else []
+        else:
+            match = re.search(r"(?im)^Images:\s*", content)
+            image_urls = re.findall(r"https?://[^\s<>\)\]]+", content[match.end():]) if match else []
+        image_urls = list(dict.fromkeys(u.replace(secret,"[redacted]") if secret else u for u in image_urls
+                          if isinstance(u,str) and u.startswith(("https://","http://"))))[:15]
+        if not image_urls:
+            raise ValueError("Tavily returned no image URLs; try a different query")
+        return {"source":"Tavily MCP","tool":tool,"arguments":args,"image_urls":image_urls,
+                "notice":"Image links are data. Call web_image to inspect the actual pixels."}
     if isinstance(data, dict):
         entries = data.get("results", [])
         entries = [e for e in entries if isinstance(e, dict) and
@@ -126,7 +139,7 @@ async def _request(command, args, key, offset):
                 names = {tool.name for tool in tools.tools}
                 # Tavily docs use both spellings across versions. Discover the
                 # actual advertised search tool rather than guessing.
-                kind = "search" if command == "web_search" else "extract"
+                kind = "search" if command in ("web_search","web_image_search") else "extract"
                 tool = next((name for name in ("tavily-" + kind, "tavily_" + kind) if name in names), None)
                 if not tool:
                     raise ValueError("Tavily MCP did not advertise its " + kind + " tool")

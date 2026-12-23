@@ -114,7 +114,7 @@ TIERS = {
     "worker_list": "A", "worker_history": "A", "worker_status": "A", "worker_result": "A",
     "worker_submit": "C", "worker_cancel": "C", "worker_approve": "C", "worker_reject": "C",
     "worker_tools": "A", "worker_transcript": "A",
-    "web_search": "A", "web_fetch": "A",
+    "web_search": "A", "web_fetch": "A", "web_image_search": "A", "web_image": "A",
     "job_status": "A",                # state / log / list of jobs (read-only)
     "feature": "A",                   # read the saved features of programs
     "feature_save": "B",              # save or remove one (runs nothing)
@@ -1860,7 +1860,7 @@ _COMFY = {}
 # approval happens outside this lock, so the window and status stay responsive.
 _RUN_LOCK = threading.RLock()
 WORKER_READ = {"worker_list", "worker_history", "worker_status", "worker_result", "worker_tools", "worker_transcript"}
-NO_LOCK = {*WORKER_READ, "web_search", "web_fetch", "worker_cancel", "worker_approve", "worker_reject", "job_status", "blenders", "project_read", "project_list"}
+NO_LOCK = {*WORKER_READ, "web_search", "web_fetch", "web_image_search", "web_image", "worker_cancel", "worker_approve", "worker_reject", "job_status", "blenders", "project_read", "project_list"}
 
 
 def worker_helpers():
@@ -1953,7 +1953,14 @@ def _handle(cfg, cmd, cmd_id):
             return {**base, "status": "error", "error": str(e)}, tier
 
     # gateway-local commands (never reach Blender)
-    if ctype in ("web_search", "web_fetch"):
+    if ctype == "web_image":
+        try:
+            import worker_image
+            res, pixels = worker_image.run({k:v for k,v in payload.items() if k != "why"})
+        except (ValueError,OSError,ImportError) as e:
+            return {**base,"status":"error","error":str(e)},tier
+        return {**base,"status":"ok","result":res,"_screenshot_b64":pixels},tier
+    if ctype in ("web_search", "web_fetch", "web_image_search"):
         try:
             import worker_web
             # Worker actions include gateway audit metadata. Preserve it in

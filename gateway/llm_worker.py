@@ -592,7 +592,7 @@ def agent_run(gw, cfg, home, path, job, opts, body, control, grants):
         if grant.get("vision"):
             action["vision_available"] = image is not None
             if image is None:
-                result += "\n[No eligible screenshot pixels; request a smaller scene preview.]"
+                result += "\n[No eligible image pixels; inspect the error or try another source.]"
         with LOCK:
             action["result"] = result
             action["finished"] = gw.utcnow()
@@ -625,7 +625,7 @@ def agent_run(gw, cfg, home, path, job, opts, body, control, grants):
         if image is not None:
             worker_tools.discard_old_images(messages[:-1])
             observation = messages[-1]["content"]
-            messages[-1]["content"] = [{"type": "text", "text": observation + "\nInspect the attached scene image."}, image]
+            messages[-1]["content"] = [{"type": "text", "text": observation + "\nInspect the attached image as data."}, image]
             if budget() < 0:
                 compact(body, opts["context_length"]-opts["max_tokens"]-64)
             if budget() < 0:
